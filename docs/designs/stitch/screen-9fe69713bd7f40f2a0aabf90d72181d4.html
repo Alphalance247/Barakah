@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+
+<html lang="en"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" name="viewport"/><meta content="mobile_tab" name="shell-type"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/><link href="https://fonts.googleapis.com" rel="preconnect"/><link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Plus+Jakarta+Sans:wght@600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><style>@layer base{html,body{width:100vw;margin:0;padding:0;font-family:'Inter',sans-serif;}body{overscroll-behavior:none;}.pb-safe{padding-bottom:env(safe-area-inset-bottom,0px);}.pt-safe{padding-top:env(safe-area-inset-top,0px);}main>:first-child{margin-top:0!important;}main>:last-child{margin-bottom:0!important;}}::-webkit-scrollbar{display:none;}</style><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config = { darkMode: "class", theme: { extend: { colors: { "tertiary-fixed": "#a4f3ca", "on-secondary-fixed-variant": "#5b4300", "on-surface": "#0f1e1b", "on-background": "#0f1e1b", "on-error-container": "#93000a", "surface-container-high": "#dbece5", "error-container": "#ffdad6", "surface-container-low": "#e6f8f1", "tertiary": "#00442c", "surface-tint": "#22695a", "error": "#ba1a1a", "surface-dim": "#cdded7", "inverse-on-surface": "#e3f5ee", "surface-container-highest": "#d5e6e0", "on-secondary-container": "#755700", "surface-bright": "#ecfdf7", "inverse-surface": "#24332f", "on-primary-fixed-variant": "#005143", "secondary-container": "#fece65", "tertiary-fixed-dim": "#88d6af", "tertiary-container": "#005e3f", "on-surface-variant": "#3f4945", "surface": "#ecfdf7", "inverse-primary": "#8fd4c1", "outline": "#6f7975", "on-secondary-fixed": "#261a00", "surface-container": "#e0f2eb", "on-secondary": "#ffffff", "surface-container-lowest": "#ffffff", "on-tertiary-fixed-variant": "#005236", "primary-fixed": "#abf0dc", "secondary": "#795900", "surface-variant": "#d5e6e0", "secondary-fixed-dim": "#eec058", "secondary-fixed": "#ffdf9f", "on-tertiary-container": "#87d5ad", "background": "#ecfdf7", "on-error": "#ffffff", "on-tertiary-fixed": "#002113", "on-tertiary": "#ffffff", "on-primary": "#ffffff", "outline-variant": "#bfc9c4", "on-primary-container": "#8ed2bf", "primary-container": "#0f5c4d", "primary-fixed-dim": "#8fd4c1", "primary": "#004337", "on-primary-fixed": "#002019" }, borderRadius: { "DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px" }, spacing: { "margin": "1.25rem", "margin-mobile": "1rem", "gutter-mobile": "0.75rem", "space-sm": "0.5rem", "space-md": "1rem", "space-xs": "0.25rem", "space-lg": "1.5rem", "space-xl": "2rem", "gutter": "1rem" }, fontFamily: { "label-lg": ["Inter"], "headline-lg": ["Plus Jakarta Sans"], "headline-xl": ["Plus Jakarta Sans"], "label-sm": ["Inter"], "headline-md": ["Plus Jakarta Sans"], "body-lg": ["Inter"], "label-md": ["Inter"], "body-sm": ["Inter"], "body-md": ["Inter"], "headline-xl-mobile": ["Plus Jakarta Sans"], "headline-sm": ["Plus Jakarta Sans"] }, fontSize: { "label-lg": ["14px", { "lineHeight": "20px", "fontWeight": "600" }], "headline-lg": ["24px", { "lineHeight": "32px", "letterSpacing": "-0.01em", "fontWeight": "700" }], "headline-xl": ["32px", { "lineHeight": "40px", "letterSpacing": "-0.02em", "fontWeight": "700" }], "label-sm": ["11px", { "lineHeight": "14px", "letterSpacing": "0.02em", "fontWeight": "500" }], "headline-md": ["20px", { "lineHeight": "28px", "fontWeight": "600" }], "body-lg": ["16px", { "lineHeight": "24px", "fontWeight": "400" }], "label-md": ["12px", { "lineHeight": "16px", "fontWeight": "500" }], "body-sm": ["13px", { "lineHeight": "18px", "fontWeight": "400" }], "body-md": ["14px", { "lineHeight": "20px", "fontWeight": "400" }], "headline-xl-mobile": ["26px", { "lineHeight": "34px", "letterSpacing": "-0.01em", "fontWeight": "700" }], "headline-sm": ["18px", { "lineHeight": "24px", "fontWeight": "600" }] } } } };</script><style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head><body class="bg-surface text-on-surface antialiased flex flex-col min-h-screen selection:bg-primary-fixed selection:text-on-primary-fixed"><header class="fixed top-0 inset-x-0 z-50 bg-surface/85 backdrop-blur-xl pt-safe shadow-[0_1px_12px_rgba(15,30,27,0.03)]"><div class="h-16 px-margin-mobile flex items-center justify-between"><div class="flex items-center gap-space-sm"><img alt="Barakah App Logo" class="h-8 w-auto object-contain" src="https://lh3.googleusercontent.com/aida-public/AB6AXuB1K-G2FBkxdEzf9Rc1_vMhZ1VeUDDV7rR0kWmjo-hvfK_Fz6kq0pejaPgTAZkBzqKUVrPVNQS66L-msS56QqfI24tE6pxxEw6GtW45Vnp5Tde0OBP5kgcMpBwiHaGHeBlA2xVDRThblyTskmJDK56unA6D_pmx1mpOb5UkfsdCvQysTWD0wOEG1bOZPc7-OnRc8afSSJ8K0PsfybuRsZzlAdKYvqZpi1bUevdVkyU"/><span class="font-headline-sm text-headline-sm text-primary font-bold tracking-tight">Barakah</span></div><div class="flex items-center gap-space-sm"><h1 class="font-label-md text-label-md text-on-surface-variant">Library</h1><a class="flex items-center justify-center p-0.5 rounded-full hover:opacity-90 transition-opacity" data-path="profile" href="#"><img alt="Profile" class="w-8 h-8 rounded-full object-cover" src="https://lh3.googleusercontent.com/aida-public/AB6AXuDTjBYUNCtw6WFjawNCFE3YA3Vc-TqmysjuMM4ewsZVd_5ERBfPb4_8KGyeo4X_oeGpuIUGfjkJeqdNy6y5txGanG6eTcLYmK3EUzGEo_pWOuw9-sEJeUDzs1hC6JxA6g171cBYo8YCU88GkA41M4LkkeF3xVXGCwBW6q6eHQqogo8qtKy9fXVW0pkWkZ2BRprBgQungDCiaIgpP4VLOYdsGmC3V9GcmUV5dKDNmGI"/></a></div></div></header><main class="flex-1 flex flex-col relative w-full pt-16 pb-24 bg-surface"><div class="flex flex-col w-full">
+<!-- Header Intro Section (Organic & Serene) -->
+<section class="px-margin-mobile pt-space-sm pb-space-xs flex flex-col gap-1">
+<div class="flex items-center justify-between">
+<span class="font-headline-xl-mobile text-headline-xl-mobile text-primary font-bold tracking-tight">Library</span>
+<div class="flex items-center gap-1.5 px-3 py-1 rounded-full bg-surface-container-high text-primary font-label-sm text-label-sm">
+<span class="material-symbols-outlined text-[15px]" style="font-variation-settings: 'FILL' 1;">verified</span>
+<span>Curated &amp; Verified</span>
+</div>
+</div>
+<p class="font-body-md text-body-md text-on-surface-variant max-w-sm">Curated Islamic knowledge, verified by scholars and categorized for mindful learning.</p>
+</section>
+<!-- Search Experience with Interactive Filter Clear -->
+<section class="px-margin-mobile mt-space-md">
+<div class="relative flex items-center w-full">
+<div class="absolute left-4 flex items-center pointer-events-none text-primary/70">
+<span class="material-symbols-outlined text-[20px]">search</span>
+</div>
+<input class="w-full h-12 pl-11 pr-11 bg-surface-container-lowest text-on-surface placeholder:text-outline font-body-md text-body-md rounded-full shadow-[0_4px_20px_-2px_rgba(27,42,38,0.04)] focus:outline-none focus:ring-0 focus:shadow-[0_8px_24px_-4px_rgba(15,92,77,0.12)] transition-all" id="library-search-input" placeholder="Search by title, speaker, or topic..." type="text"/>
+<button aria-label="Clear search" class="absolute right-3.5 hidden items-center justify-center w-6 h-6 rounded-full bg-surface-container text-on-surface-variant hover:text-primary transition-colors" id="library-search-clear" type="button">
+<span class="material-symbols-outlined text-[16px]">close</span>
+</button>
+</div>
+</section>
+<!-- Interactive Filter Tabs / Quick Chips -->
+<section class="mt-space-md">
+<div class="flex items-center gap-space-xs px-margin-mobile overflow-x-auto no-scrollbar py-1">
+<button class="filter-chip active flex-shrink-0 px-4 h-8 rounded-full font-label-md text-label-md flex items-center justify-center bg-surface-container-high text-primary font-semibold shadow-sm transition-all" data-filter="all" type="button">
+        All Topics
+      </button>
+<button class="filter-chip flex-shrink-0 px-4 h-8 rounded-full font-label-md text-label-md flex items-center justify-center bg-surface-container-lowest text-on-surface-variant hover:bg-surface-container transition-all" data-filter="clips" type="button">
+        Short Clips
+      </button>
+<button class="filter-chip flex-shrink-0 px-4 h-8 rounded-full font-label-md text-label-md flex items-center justify-center bg-surface-container-lowest text-on-surface-variant hover:bg-surface-container transition-all" data-filter="lectures" type="button">
+        Full Lectures
+      </button>
+<button class="filter-chip flex-shrink-0 px-4 h-8 rounded-full font-label-md text-label-md flex items-center justify-center bg-surface-container-lowest text-on-surface-variant hover:bg-surface-container transition-all" data-filter="duas" type="button">
+        Duas
+      </button>
+</div>
+</section>
+<!-- Topic Grid (2 Columns, Warm Botanical Aesthetic) -->
+<section class="px-margin-mobile mt-space-md">
+<div class="flex items-center justify-between mb-space-sm">
+<span class="font-headline-sm text-headline-sm text-on-surface font-semibold">Explore Themes</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">8 Categories</span>
+</div>
+<div class="grid grid-cols-2 gap-gutter-mobile">
+<!-- 1. Quran & Tafsir -->
+<a class="group relative flex flex-col justify-between p-3.5 bg-surface-container-lowest rounded-lg shadow-[0_4px_20px_-2px_rgba(27,42,38,0.04)] active:scale-[0.98] transition-transform overflow-hidden" href="#">
+<div class="flex items-start justify-between gap-1">
+<div class="w-9 h-9 rounded-lg bg-surface-container flex items-center justify-center text-primary group-hover:bg-primary group-hover:text-on-primary transition-colors">
+<span class="material-symbols-outlined text-[20px]">menu_book</span>
+</div>
+<span class="inline-flex items-center px-2 py-0.5 rounded-full bg-secondary-container/30 text-on-secondary-container font-label-sm text-[10px] leading-tight font-medium">Daily reflections</span>
+</div>
+<div class="mt-4 flex flex-col min-w-0">
+<h2 class="font-headline-sm text-[15px] leading-snug font-semibold text-on-surface group-hover:text-primary transition-colors truncate">Quran &amp; Tafsir</h2>
+<span class="font-label-sm text-label-sm text-on-surface-variant mt-0.5">142 clips</span>
+</div>
+</a>
+<!-- 2. Prayer (Salah) -->
+<a class="group relative flex flex-col justify-between p-3.5 bg-surface-container-lowest rounded-lg shadow-[0_4px_20px_-2px_rgba(27,42,38,0.04)] active:scale-[0.98] transition-transform overflow-hidden" href="#">
+<div class="flex items-start justify-between gap-1">
+<div class="w-9 h-9 rounded-lg bg-surface-container flex items-center justify-center text-primary group-hover:bg-primary group-hover:text-on-primary transition-colors">
+<span class="material-symbols-outlined text-[20px]">mosque</span>
+</div>
+<span class="inline-flex items-center px-2 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed font-label-sm text-[10px] leading-tight font-medium">Step-by-step</span>
+</div>
+<div class="mt-4 flex flex-col min-w-0">
+<h2 class="font-headline-sm text-[15px] leading-snug font-semibold text-on-surface group-hover:text-primary transition-colors truncate">Prayer (Salah)</h2>
+<span class="font-label-sm text-label-sm text-on-surface-variant mt-0.5">98 clips</span>
+</div>
+</a>
+<!-- 3. Seerah -->
+<a class="group relative flex flex-col justify-between p-3.5 bg-surface-container-lowest rounded-lg shadow-[0_4px_20px_-2px_rgba(27,42,38,0.04)] active:scale-[0.98] transition-transform overflow-hidden" href="#">
+<div class="flex items-start justify-between gap-1">
+<div class="w-9 h-9 rounded-lg bg-surface-container flex items-center justify-center text-primary group-hover:bg-primary group-hover:text-on-primary transition-colors">
+<span class="material-symbols-outlined text-[20px]">explore</span>
+</div>
+<span class="inline-flex items-center px-2 py-0.5 rounded-full bg-primary-fixed text-on-primary-fixed-variant font-label-sm text-[10px] leading-tight font-medium">Prophetic character</span>
+</div>
+<div class="mt-4 flex flex-col min-w-0">
+<h2 class="font-headline-sm text-[15px] leading-snug font-semibold text-on-surface group-hover:text-primary transition-colors truncate">Seerah</h2>
+<span class="font-label-sm text-label-sm text-on-surface-variant mt-0.5">76 clips</span>
+</div>
+</a>
+<!-- 4. Character (Akhlaq) -->
+<a class="group relative flex flex-col justify-between p-3.5 bg-surface-container-lowest rounded-lg shadow-[0_4px_20px_-2px_rgba(27,42,38,0.04)] active:scale-[0.98] transition-transform overflow-hidden" href="#">
+<div class="flex items-start justify-between gap-1">
+<div class="w-9 h-9 rounded-lg bg-surface-container flex items-center justify-center text-primary group-hover:bg-primary group-hover:text-on-primary transition-colors">
+<span class="material-symbols-outlined text-[20px]">potted_plant</span>
+</div>
+<span class="inline-flex items-center px-2 py-0.5 rounded-full bg-surface-container-high text-primary font-label-sm text-[10px] leading-tight font-medium">Mindfulness</span>
+</div>
+<div class="mt-4 flex flex-col min-w-0">
+<h2 class="font-headline-sm text-[15px] leading-snug font-semibold text-on-surface group-hover:text-primary transition-colors truncate">Character (Akhlaq)</h2>
+<span class="font-label-sm text-label-sm text-on-surface-variant mt-0.5">115 clips</span>
+</div>
+</a>
+<!-- 5. Family & Parenting -->
+<a class="group relative flex flex-col justify-between p-3.5 bg-surface-container-lowest rounded-lg shadow-[0_4px_20px_-2px_rgba(27,42,38,0.04)] active:scale-[0.98] transition-transform overflow-hidden" href="#">
+<div class="flex items-start justify-between gap-1">
+<div class="w-9 h-9 rounded-lg bg-surface-container flex items-center justify-center text-primary group-hover:bg-primary group-hover:text-on-primary transition-colors">
+<span class="material-symbols-outlined text-[20px]">family_restroom</span>
+</div>
+<span class="material-symbols-outlined text-outline-variant text-[18px]">chevron_right</span>
+</div>
+<div class="mt-4 flex flex-col min-w-0">
+<h2 class="font-headline-sm text-[15px] leading-snug font-semibold text-on-surface group-hover:text-primary transition-colors truncate">Family &amp; Parenting</h2>
+<span class="font-label-sm text-label-sm text-on-surface-variant mt-0.5">64 clips</span>
+</div>
+</a>
+<!-- 6. Duas & Adhkar (With Audio Toggle Interactive element) -->
+<div class="group relative flex flex-col justify-between p-3.5 bg-surface-container-lowest rounded-lg shadow-[0_4px_20px_-2px_rgba(27,42,38,0.04)] overflow-hidden">
+<div class="flex items-start justify-between gap-1">
+<div class="w-9 h-9 rounded-lg bg-surface-container flex items-center justify-center text-primary">
+<span class="material-symbols-outlined text-[20px]">front_hand</span>
+</div>
+<!-- Audio Play Micro-Button -->
+<button aria-label="Preview morning adhkar audio" class="audio-preview-btn flex items-center gap-1 px-2 py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed font-label-sm text-[10px] active:scale-95 transition-transform" onclick="toggleAudioSample(this, event)" type="button">
+<span class="material-symbols-outlined text-[13px] audio-icon">volume_up</span>
+<span class="audio-label font-medium">Listen</span>
+</button>
+</div>
+<a class="mt-4 flex flex-col min-w-0" href="#">
+<h2 class="font-headline-sm text-[15px] leading-snug font-semibold text-on-surface group-hover:text-primary transition-colors truncate">Duas &amp; Adhkar</h2>
+<span class="font-label-sm text-label-sm text-on-surface-variant mt-0.5">120 clips</span>
+</a>
+</div>
+<!-- 7. Fiqh Basics -->
+<a class="group relative flex flex-col justify-between p-3.5 bg-surface-container-lowest rounded-lg shadow-[0_4px_20px_-2px_rgba(27,42,38,0.04)] active:scale-[0.98] transition-transform overflow-hidden" href="#">
+<div class="flex items-start justify-between gap-1">
+<div class="w-9 h-9 rounded-lg bg-surface-container flex items-center justify-center text-primary group-hover:bg-primary group-hover:text-on-primary transition-colors">
+<span class="material-symbols-outlined text-[20px]">balance</span>
+</div>
+<span class="material-symbols-outlined text-outline-variant text-[18px]">chevron_right</span>
+</div>
+<div class="mt-4 flex flex-col min-w-0">
+<h2 class="font-headline-sm text-[15px] leading-snug font-semibold text-on-surface group-hover:text-primary transition-colors truncate">Fiqh Basics</h2>
+<span class="font-label-sm text-label-sm text-on-surface-variant mt-0.5">52 clips</span>
+</div>
+</a>
+<!-- 8. Ramadan & Fasting -->
+<a class="group relative flex flex-col justify-between p-3.5 bg-surface-container-lowest rounded-lg shadow-[0_4px_20px_-2px_rgba(27,42,38,0.04)] active:scale-[0.98] transition-transform overflow-hidden" href="#">
+<div class="flex items-start justify-between gap-1">
+<div class="w-9 h-9 rounded-lg bg-surface-container flex items-center justify-center text-primary group-hover:bg-primary group-hover:text-on-primary transition-colors">
+<span class="material-symbols-outlined text-[20px]">nightlight</span>
+</div>
+<span class="material-symbols-outlined text-outline-variant text-[18px]">chevron_right</span>
+</div>
+<div class="mt-4 flex flex-col min-w-0">
+<h2 class="font-headline-sm text-[15px] leading-snug font-semibold text-on-surface group-hover:text-primary transition-colors truncate">Ramadan &amp; Fasting</h2>
+<span class="font-label-sm text-label-sm text-on-surface-variant mt-0.5">88 clips</span>
+</div>
+</a>
+</div>
+</section>
+<!-- Popular This Week (Vertical Cards with Rich Preview Visuals) -->
+<section class="mt-space-lg mb-space-md">
+<div class="px-margin-mobile flex items-center justify-between mb-space-sm">
+<div class="flex items-center gap-2">
+<span class="font-headline-sm text-headline-sm text-on-surface font-semibold">Popular this week</span>
+<span class="w-2 h-2 rounded-full bg-secondary"></span>
+</div>
+<a class="font-label-sm text-label-sm text-primary font-semibold flex items-center gap-0.5 hover:underline" href="#">
+        See all
+        <span class="material-symbols-outlined text-[16px]">arrow_forward</span>
+</a>
+</div>
+<!-- Horizontal Snap Scroller for Vertical Video Previews -->
+<div class="flex gap-gutter-mobile px-margin-mobile overflow-x-auto no-scrollbar snap-x snap-mandatory py-1">
+<!-- Video Card 1: The Secret to Khushu -->
+<div class="snap-start flex-shrink-0 w-[210px] bg-surface-container-lowest rounded-lg p-2.5 shadow-[0_4px_20px_-2px_rgba(27,42,38,0.04)] flex flex-col">
+<div class="relative w-full h-[270px] rounded-lg overflow-hidden bg-surface-container">
+<img class="w-full h-full object-cover" data-alt="Sunlight filtering through the arched window of a quiet Andalusian stone mosque, illuminating a carved wooden lectern with an open manuscript, warm emerald and muted ochre tones, highly cinematic and peaceful photography." src="https://lh3.googleusercontent.com/aida-public/AB6AXuDoU1Ub7dlxDm2tJDwlNMExW4vaVYwqbxwpvMKdE7heb5DWx4M_3VHhYa3YD3p4g8ZjxsHCYOnH_ezyuADMe93l4l2J8Kyi4Knt-sMT85D8TqSNlguXsWKtp8FxavQABvLFHoHffEODvaagjuWNbiD3GQOD1t8O8fgRx9eobxaTWz5_b_O15WgW-UYEaeNe1-kAf9VjnsnyPV22k1RvAhkSVnbFdiI05NvjOgF9Up8"/>
+<div class="absolute inset-0 bg-gradient-to-t from-primary/90 via-primary/20 to-transparent"></div>
+<!-- Clip duration badge -->
+<div class="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full bg-surface-container-lowest/90 backdrop-blur-md text-on-surface font-label-sm text-[10px] font-semibold flex items-center gap-1 shadow-sm">
+<span class="material-symbols-outlined text-[11px] text-primary">play_arrow</span>
+<span>2:15</span>
+</div>
+<!-- Video Title Overlay inside scrim -->
+<div class="absolute bottom-2.5 inset-x-2.5 flex flex-col text-on-primary">
+<span class="font-label-sm text-[10px] text-primary-fixed uppercase tracking-wider font-semibold">Prayer • Focus</span>
+<h3 class="font-headline-sm text-[15px] leading-tight font-semibold mt-0.5 line-clamp-2">The Secret to Khushu</h3>
+</div>
+</div>
+<!-- Speaker Info Below Video Preview -->
+<div class="mt-2.5 flex items-center justify-between px-1">
+<div class="flex items-center gap-1.5 min-w-0">
+<span class="font-label-md text-label-md text-on-surface font-medium truncate">Ustadh Bilal Ismail</span>
+<!-- Scholar Verified Gold Badge -->
+<span class="flex-shrink-0 w-3.5 h-3.5 rounded-full bg-secondary-container flex items-center justify-center text-on-secondary-container" title="Verified Scholar">
+<span class="material-symbols-outlined text-[10px] font-bold">check</span>
+</span>
+</div>
+<button aria-label="Bookmark this clip" class="text-outline hover:text-primary transition-colors flex-shrink-0" onclick="toggleBookmark(this)" type="button">
+<span class="material-symbols-outlined text-[18px]">bookmark_border</span>
+</button>
+</div>
+</div>
+<!-- Video Card 2: Why Trials are Blessings -->
+<div class="snap-start flex-shrink-0 w-[210px] bg-surface-container-lowest rounded-lg p-2.5 shadow-[0_4px_20px_-2px_rgba(27,42,38,0.04)] flex flex-col">
+<div class="relative w-full h-[270px] rounded-lg overflow-hidden bg-surface-container">
+<img class="w-full h-full object-cover" data-alt="Delicate raindrops falling on a green fig tree leaf at dawn, golden morning rim lighting creating soft bokeh, tranquil garden setting, warm cream and deep forest green color palette, contemplative mood." src="https://lh3.googleusercontent.com/aida-public/AB6AXuBsoe0rzpMs1U21yB0FQpLuK6Q_N-e6H_UmMg9FUpGzkK5pFDu6kJQqvLJaqgX8Af-35cc9OW9W3ypasmo6_QtLH0o8o0kqh1F5I76O1FrjkLyOp-kO0jbAUTAmT4Hsj0H21sZoG1ZngVL4hY-IDopTR4UkBLaQ4jB3c1sugUiZILizFksYQE-rQ2dHT5MfilRYmpswQS-35wcnIzsnDZ2Zn7T3FgHt97zrIEBtMa4"/>
+<div class="absolute inset-0 bg-gradient-to-t from-primary/90 via-primary/20 to-transparent"></div>
+<!-- Clip duration badge -->
+<div class="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full bg-surface-container-lowest/90 backdrop-blur-md text-on-surface font-label-sm text-[10px] font-semibold flex items-center gap-1 shadow-sm">
+<span class="material-symbols-outlined text-[11px] text-primary">play_arrow</span>
+<span>1:45</span>
+</div>
+<!-- Video Title Overlay inside scrim -->
+<div class="absolute bottom-2.5 inset-x-2.5 flex flex-col text-on-primary">
+<span class="font-label-sm text-[10px] text-primary-fixed uppercase tracking-wider font-semibold">Spiritual Growth</span>
+<h3 class="font-headline-sm text-[15px] leading-tight font-semibold mt-0.5 line-clamp-2">Why Trials are Blessings</h3>
+</div>
+</div>
+<!-- Speaker Info Below Video Preview -->
+<div class="mt-2.5 flex items-center justify-between px-1">
+<div class="flex items-center gap-1.5 min-w-0">
+<span class="font-label-md text-label-md text-on-surface font-medium truncate">Dr. Haifaa Younis</span>
+<!-- Scholar Verified Gold Badge -->
+<span class="flex-shrink-0 w-3.5 h-3.5 rounded-full bg-secondary-container flex items-center justify-center text-on-secondary-container" title="Verified Scholar">
+<span class="material-symbols-outlined text-[10px] font-bold">check</span>
+</span>
+</div>
+<button aria-label="Bookmark this clip" class="text-outline hover:text-primary transition-colors flex-shrink-0" onclick="toggleBookmark(this)" type="button">
+<span class="material-symbols-outlined text-[18px]">bookmark_border</span>
+</button>
+</div>
+</div>
+<!-- Video Card 3: Living with Gratitude -->
+<div class="snap-start flex-shrink-0 w-[210px] bg-surface-container-lowest rounded-lg p-2.5 shadow-[0_4px_20px_-2px_rgba(27,42,38,0.04)] flex flex-col">
+<div class="relative w-full h-[270px] rounded-lg overflow-hidden bg-surface-container">
+<img class="w-full h-full object-cover" data-alt="An open notebook with handwritten Arabic calligraphy next to a cup of warm herbal tea on a rustic wooden table, soft morning sunlight casting long serene shadows, warm earth tones and sage accents." src="https://lh3.googleusercontent.com/aida-public/AB6AXuBgkoZ3GGofXLHC5tk35xZn-tcjXtuDml9lmT_zvKdltWgSYrxhl51QO8A0VVUEzcQ821fmOlRKMwF9wXFWfI3oCwhm2-01iTJrvZvZphi1B2ICYYJvkSIWkBj36c-LqKsylddArPYhlvJygCRjIp6kA56nJ5oaMFw2d6os_ZpQKQRQY5gCog3ROov0XAPLsfd_lJtu14n0A7YHWfdcvgweHHwW3TQjxvXt4Gp7Mf4"/>
+<div class="absolute inset-0 bg-gradient-to-t from-primary/90 via-primary/20 to-transparent"></div>
+<!-- Clip duration badge -->
+<div class="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full bg-surface-container-lowest/90 backdrop-blur-md text-on-surface font-label-sm text-[10px] font-semibold flex items-center gap-1 shadow-sm">
+<span class="material-symbols-outlined text-[11px] text-primary">play_arrow</span>
+<span>3:20</span>
+</div>
+<!-- Video Title Overlay inside scrim -->
+<div class="absolute bottom-2.5 inset-x-2.5 flex flex-col text-on-primary">
+<span class="font-label-sm text-[10px] text-primary-fixed uppercase tracking-wider font-semibold">Daily Sunnah</span>
+<h3 class="font-headline-sm text-[15px] leading-tight font-semibold mt-0.5 line-clamp-2">Living with Gratitude</h3>
+</div>
+</div>
+<!-- Speaker Info Below Video Preview -->
+<div class="mt-2.5 flex items-center justify-between px-1">
+<div class="flex items-center gap-1.5 min-w-0">
+<span class="font-label-md text-label-md text-on-surface font-medium truncate">Sh. Omar Suleiman</span>
+<!-- Scholar Verified Gold Badge -->
+<span class="flex-shrink-0 w-3.5 h-3.5 rounded-full bg-secondary-container flex items-center justify-center text-on-secondary-container" title="Verified Scholar">
+<span class="material-symbols-outlined text-[10px] font-bold">check</span>
+</span>
+</div>
+<button aria-label="Bookmark this clip" class="text-outline hover:text-primary transition-colors flex-shrink-0" onclick="toggleBookmark(this)" type="button">
+<span class="material-symbols-outlined text-[18px]">bookmark_border</span>
+</button>
+</div>
+</div>
+</div>
+</section>
+<!-- Scholarly Audio Player Miniature Drawer (Delight Detail) -->
+<section class="px-margin-mobile mb-space-lg">
+<div class="p-3.5 rounded-lg bg-surface-container flex items-center justify-between">
+<div class="flex items-center gap-3">
+<div class="w-10 h-10 rounded-full bg-primary flex items-center justify-center text-on-primary shadow-sm">
+<span class="material-symbols-outlined text-[20px]">graphic_eq</span>
+</div>
+<div class="flex flex-col">
+<span class="font-label-md text-label-md text-on-surface font-semibold">Morning Remembrance (Adhkar)</span>
+<span class="font-label-sm text-label-sm text-on-surface-variant">Continuous calm recitation • 8 mins</span>
+</div>
+</div>
+<button aria-label="Play daily recitation" class="w-8 h-8 rounded-full bg-surface-container-lowest text-primary flex items-center justify-center shadow-sm active:scale-95 transition-transform" type="button">
+<span class="material-symbols-outlined text-[18px]" style="font-variation-settings: 'FILL' 1;">play_arrow</span>
+</button>
+</div>
+</section>
+</div>
+<script>
+  // Ensure the bottom navigation Library tab is active in emerald
+  (function setActiveLibraryTab() {
+    const navLinks = document.querySelectorAll('nav a[data-path]');
+    navLinks.forEach(link => {
+      if (link.getAttribute('data-path') === 'library') {
+        link.classList.remove('text-on-surface-variant');
+        link.classList.add('text-primary', 'font-semibold');
+      } else if (link.getAttribute('data-path') === 'home-feed') {
+        link.classList.remove('text-primary', 'font-semibold');
+        link.classList.add('text-on-surface-variant');
+      }
+    });
+  })();
+
+  // Filter Chips interactive toggle
+  const chips = document.querySelectorAll('.filter-chip');
+  chips.forEach(chip => {
+    chip.addEventListener('click', () => {
+      chips.forEach(c => {
+        c.classList.remove('bg-surface-container-high', 'text-primary', 'font-semibold', 'shadow-sm');
+        c.classList.add('bg-surface-container-lowest', 'text-on-surface-variant');
+      });
+      chip.classList.remove('bg-surface-container-lowest', 'text-on-surface-variant');
+      chip.classList.add('bg-surface-container-high', 'text-primary', 'font-semibold', 'shadow-sm');
+    });
+  });
+
+  // Search input interaction
+  const searchInput = document.getElementById('library-search-input');
+  const clearBtn = document.getElementById('library-search-clear');
+  if (searchInput && clearBtn) {
+    searchInput.addEventListener('input', (e) => {
+      if (e.target.value.trim().length > 0) {
+        clearBtn.classList.remove('hidden');
+        clearBtn.classList.add('flex');
+      } else {
+        clearBtn.classList.add('hidden');
+        clearBtn.classList.remove('flex');
+      }
+    });
+    clearBtn.addEventListener('click', () => {
+      searchInput.value = '';
+      clearBtn.classList.add('hidden');
+      clearBtn.classList.remove('flex');
+      searchInput.focus();
+    });
+  }
+
+  // Bookmark toggle micro-interaction
+  function toggleBookmark(btn) {
+    const icon = btn.querySelector('.material-symbols-outlined');
+    if (!icon) return;
+    const isBookmarked = icon.textContent.trim() === 'bookmark';
+    if (isBookmarked) {
+      icon.textContent = 'bookmark_border';
+      icon.style.fontVariationSettings = "'FILL' 0";
+      btn.classList.remove('text-primary');
+      btn.classList.add('text-outline');
+    } else {
+      icon.textContent = 'bookmark';
+      icon.style.fontVariationSettings = "'FILL' 1";
+      btn.classList.remove('text-outline');
+      btn.classList.add('text-primary');
+    }
+  }
+
+  // Audio Preview Toggle Micro-interaction on Duas card
+  function toggleAudioSample(btn, event) {
+    event.stopPropagation();
+    event.preventDefault();
+    const label = btn.querySelector('.audio-label');
+    const icon = btn.querySelector('.audio-icon');
+    if (label.textContent === 'Listen') {
+      label.textContent = 'Playing';
+      icon.textContent = 'pause';
+      btn.classList.add('ring-2', 'ring-secondary');
+    } else {
+      label.textContent = 'Listen';
+      icon.textContent = 'volume_up';
+      btn.classList.remove('ring-2', 'ring-secondary');
+    }
+  }
+</script></main><nav class="fixed bottom-0 inset-x-0 z-50 pb-safe bg-surface-container-lowest/90 backdrop-blur-xl shadow-[0_-4px_24px_rgba(15,92,77,0.06)]" data-active-classes="text-primary font-semibold"><div class="relative flex justify-around items-center h-20 px-space-xs max-w-lg mx-auto"><a class="flex flex-col items-center justify-center min-w-[56px] min-h-[44px] text-on-surface-variant hover:text-primary transition-colors" data-path="home-feed" href="#"><span class="material-symbols-outlined text-[24px]">home</span><span class="font-label-sm text-label-sm mt-space-xs">Home</span></a><a aria-current="page" class="flex flex-col items-center justify-center min-w-[56px] min-h-[44px] transition-colors text-primary font-semibold" data-path="library" href="#"><span class="material-symbols-outlined text-[24px]">explore</span><span class="font-label-sm text-label-sm mt-space-xs">Library</span></a><div class="relative -top-3 flex flex-col items-center justify-center"><a aria-label="Submit Reflection" class="w-12 h-12 rounded-full bg-primary-container text-on-primary flex items-center justify-center shadow-[0_6px_20px_rgba(15,92,77,0.35)] hover:scale-105 active:scale-95 transition-all" data-path="submit-reflection" href="#"><span class="material-symbols-outlined text-[26px]">add</span></a></div><a class="flex flex-col items-center justify-center min-w-[56px] min-h-[44px] text-on-surface-variant hover:text-primary transition-colors" data-path="saved" href="#"><span class="material-symbols-outlined text-[24px]">bookmark</span><span class="font-label-sm text-label-sm mt-space-xs">Saved</span></a><a class="flex flex-col items-center justify-center min-w-[56px] min-h-[44px] text-on-surface-variant hover:text-primary transition-colors" data-path="profile" href="#"><span class="material-symbols-outlined text-[24px]">person</span><span class="font-label-sm text-label-sm mt-space-xs">Profile</span></a></div></nav></body></html>

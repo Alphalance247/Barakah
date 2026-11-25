@@ -1,0 +1,18 @@
+{
+  "name": "projects/3765469049960213912/screens/16d9d0813d2f4c428c41bf840420c1e9",
+  "title": "Welcome - Barakah",
+  "screenshot": {
+    "name": "projects/3765469049960213912/screens/16d9d0813d2f4c428c41bf840420c1e9/fileEntries/screenshot",
+    "downloadUrl": "https://stitch.googleapis.com/v1/projects/3765469049960213912/files/screenshot_0006611c3e99ace0044f4e83a237ca6d:download",
+    "mimeType": "image/png"
+  },
+  "htmlCode": {
+    "name": "projects/3765469049960213912/screens/16d9d0813d2f4c428c41bf840420c1e9/fileEntries/html",
+    "downloadUrl": "https://stitch.googleapis.com/v1/projects/3765469049960213912/files/16d9d0813d2f4c428c41bf840420c1e9:download",
+    "mimeType": "text/html"
+  },
+  "width": "780",
+  "height": "1768",
+  "deviceType": "MOBILE",
+  "screenType": "DESIGN"
+}
