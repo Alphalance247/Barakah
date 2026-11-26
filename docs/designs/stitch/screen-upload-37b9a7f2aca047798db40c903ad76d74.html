@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+
+<html lang="en"><head><meta charset="utf-8"/><meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" name="viewport"/><meta content="mobile_stack" name="shell-type"/><link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet"/><link href="https://fonts.googleapis.com" rel="preconnect"/><link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=Plus+Jakarta+Sans:wght@600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/><script src="https://cdn.tailwindcss.com"></script><script id="tailwind-config">tailwind.config = { darkMode: "class", theme: { extend: { colors: { "on-error": "#ffffff", "outline": "#6f7975", "primary": "#004337", "tertiary-fixed-dim": "#88d6af", "on-surface": "#0f1e1b", "inverse-primary": "#8fd4c1", "surface-bright": "#ecfdf7", "on-tertiary": "#ffffff", "on-primary": "#ffffff", "on-surface-variant": "#3f4945", "secondary": "#795900", "outline-variant": "#bfc9c4", "on-secondary": "#ffffff", "error-container": "#ffdad6", "on-primary-container": "#8ed2bf", "inverse-on-surface": "#e3f5ee", "surface-container": "#e0f2eb", "surface-container-high": "#dbece5", "tertiary-fixed": "#a4f3ca", "on-tertiary-fixed": "#002113", "primary-fixed-dim": "#8fd4c1", "on-error-container": "#93000a", "inverse-surface": "#24332f", "error": "#ba1a1a", "on-secondary-fixed-variant": "#5b4300", "secondary-fixed-dim": "#eec058", "surface-container-highest": "#d5e6e0", "primary-container": "#0f5c4d", "secondary-container": "#fece65", "on-secondary-container": "#755700", "on-secondary-fixed": "#261a00", "on-primary-fixed-variant": "#005143", "secondary-fixed": "#ffdf9f", "surface-variant": "#d5e6e0", "tertiary": "#00442c", "on-tertiary-container": "#87d5ad", "tertiary-container": "#005e3f", "background": "#ecfdf7", "surface-dim": "#cdded7", "on-background": "#0f1e1b", "on-tertiary-fixed-variant": "#005236", "surface-tint": "#22695a", "surface-container-low": "#e6f8f1", "primary-fixed": "#abf0dc", "surface-container-lowest": "#ffffff", "on-primary-fixed": "#002019", "surface": "#ecfdf7" }, borderRadius: { "DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px" }, spacing: { "space-lg": "1.5rem", "margin-mobile": "1rem", "gutter-mobile": "0.75rem", "space-xl": "2rem", "space-xs": "0.25rem", "margin": "1.25rem", "gutter": "1rem", "space-md": "1rem", "space-sm": "0.5rem" }, fontFamily: { "label-md": ["Inter"], "label-sm": ["Inter"], "headline-lg": ["Plus Jakarta Sans"], "headline-xl": ["Plus Jakarta Sans"], "label-lg": ["Inter"], "body-sm": ["Inter"], "body-lg": ["Inter"], "headline-sm": ["Plus Jakarta Sans"], "headline-xl-mobile": ["Plus Jakarta Sans"], "body-md": ["Inter"], "headline-md": ["Plus Jakarta Sans"] }, fontSize: { "label-md": ["12px", { lineHeight: "16px", fontWeight: "500" }], "label-sm": ["11px", { lineHeight: "14px", letterSpacing: "0.02em", fontWeight: "500" }], "headline-lg": ["24px", { lineHeight: "32px", letterSpacing: "-0.01em", fontWeight: "700" }], "headline-xl": ["32px", { lineHeight: "40px", letterSpacing: "-0.02em", fontWeight: "700" }], "label-lg": ["14px", { lineHeight: "20px", fontWeight: "600" }], "body-sm": ["13px", { lineHeight: "18px", fontWeight: "400" }], "body-lg": ["16px", { lineHeight: "24px", fontWeight: "400" }], "headline-sm": ["18px", { lineHeight: "24px", fontWeight: "600" }], "headline-xl-mobile": ["26px", { lineHeight: "34px", letterSpacing: "-0.01em", fontWeight: "700" }], "body-md": ["14px", { lineHeight: "20px", fontWeight: "400" }], "headline-md": ["20px", { lineHeight: "28px", fontWeight: "600" }] } } } };</script><style>@layer base { html, body { width: 100vw; margin: 0; padding: 0; min-height: 100%; } body { overscroll-behavior-y: none; -webkit-tap-highlight-color: transparent; } .pb-safe { padding-bottom: env(safe-area-inset-bottom, 0px); } .pt-safe { padding-top: env(safe-area-inset-top, 0px); } main > :first-child { margin-top: 0 !important; } main > :last-child { margin-bottom: 0 !important; } } ::-webkit-scrollbar { display: none; }</style><style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head><body class="bg-surface text-on-surface font-body-md min-h-screen flex flex-col antialiased selection:bg-primary/10"><header class="fixed top-0 inset-x-0 z-50 bg-surface/85 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.03)] pt-safe"><div class="h-16 px-space-md flex items-center justify-between"><div class="flex items-center gap-space-xs"><button aria-label="Cancel or Go Back" class="min-w-[44px] h-11 px-space-xs flex items-center justify-center rounded-full text-on-surface-variant hover:text-on-surface transition-colors" onclick="history.back()" type="button"><span class="material-symbols-outlined text-[24px]">close</span></button></div><div class="flex-1 text-center"><h1 class="font-headline-sm text-headline-sm text-on-surface tracking-tight truncate px-space-sm">New Post Details</h1></div><div class="flex items-center justify-end gap-space-xs"><button class="min-w-[44px] h-11 px-space-md flex items-center justify-center rounded-full bg-primary-container text-on-primary font-label-lg text-label-lg shadow-sm hover:bg-primary transition-colors" type="button"><span>Share</span></button><div class="w-8 h-8 rounded-full bg-primary flex items-center justify-center shrink-0"><span class="material-symbols-outlined text-on-primary text-[18px]">person</span></div></div></div></header><main class="flex-1 flex flex-col relative w-full pt-16 bg-surface"><div class="flex flex-col w-full pb-10">
+<!-- Content Container with serene Islamic aesthetic & spacing -->
+<div class="flex flex-col px-margin gap-space-lg">
+<!-- Top Media Preview & Reflection Caption Card -->
+<div class="bg-surface-container-lowest rounded-xl p-space-md shadow-[0_4px_20px_-2px_rgba(27,42,38,0.04)] flex flex-col gap-space-md">
+<div class="flex gap-space-md items-start">
+<!-- Video Thumbnail Card with badge -->
+<div class="relative w-24 h-32 rounded-lg overflow-hidden shrink-0 bg-surface-container-high shadow-sm">
+<img class="w-full h-full object-cover" data-alt="A serene video preview still showing a calm Islamic lecture study desk with open Holy Quran, warm morning ambient sunlight filtering through arched wooden lattice windows, and soft steam rising from a clay teacup, filmed with cinematic 35mm depth of field." src="https://lh3.googleusercontent.com/aida-public/AB6AXuASZt944Bp-5aqjDaS8DRCff04KyB5udQjNZ7oDpb6KJERLM9Vhru8V4xQb3hnDBWG60tnQQeQw07bgqpAtEQa5BuljqE0PWWqWfy3T_bJBhKxxrcP92-vSGtrYEkMq7tw4iIcn9-WviqTI7AjkQaECfkjVw2ACM5oUu0B4YMPMmICdBFkjlGYQW0Gnerwv2rqYvN1JVwDtaFU6mKjk1_1U3OaZudNxdq7cpRT4xh8"/>
+<div class="absolute inset-0 bg-gradient-to-t from-primary/80 via-transparent to-transparent"></div>
+<div class="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded-full bg-surface-container-lowest/90 backdrop-blur-md flex items-center gap-1 shadow-sm">
+<span class="material-symbols-outlined text-[13px] text-primary" style="font-variation-settings: 'FILL' 1;">play_arrow</span>
+<span class="font-label-sm text-[10px] text-primary font-semibold tracking-tight">01:15</span>
+</div>
+<button class="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-surface-container-lowest/80 backdrop-blur-md flex items-center justify-center text-on-surface-variant hover:text-primary transition-colors" type="button">
+<span class="material-symbols-outlined text-[14px]">edit</span>
+</button>
+</div>
+<!-- Reflection Caption Area -->
+<div class="flex-1 min-w-0 flex flex-col">
+<textarea class="w-full bg-transparent resize-none border-0 p-0 text-on-surface placeholder:text-outline/60 font-body-md text-body-md focus:outline-none focus:ring-0 leading-relaxed" id="caption-input" placeholder="Write a reflection or caption... (ayah, context, or reminder of barakah)" rows="4"></textarea>
+<div class="flex items-center justify-between pt-2">
+<span class="font-label-sm text-outline" id="char-count">142/1000</span>
+<button class="p-1 rounded-full text-on-surface-variant hover:text-primary transition-colors" type="button">
+<span class="material-symbols-outlined text-[20px]">sentiment_satisfied</span>
+</button>
+</div>
+</div>
+</div>
+<!-- Quick Helpful Prompt Chips -->
+<div class="flex items-center gap-space-xs overflow-x-auto py-0.5 no-scrollbar">
+<span class="font-label-sm text-outline shrink-0 mr-1 flex items-center gap-1">
+<span class="material-symbols-outlined text-[15px] text-secondary">auto_awesome</span>
+          Inspire:
+        </span>
+<button class="px-3 py-1 rounded-full bg-surface-container text-on-surface-variant hover:bg-surface-container-high transition-colors font-label-sm shrink-0" onclick="insertTag('#Tafsir')" type="button">#Tafsir</button>
+<button class="px-3 py-1 rounded-full bg-surface-container text-on-surface-variant hover:bg-surface-container-high transition-colors font-label-sm shrink-0" onclick="insertTag('#MorningAdhkar')" type="button">#MorningAdhkar</button>
+<button class="px-3 py-1 rounded-full bg-surface-container text-on-surface-variant hover:bg-surface-container-high transition-colors font-label-sm shrink-0" onclick="insertTag('#Patience')" type="button">#Patience</button>
+<button class="px-3 py-1 rounded-full bg-surface-container text-on-surface-variant hover:bg-surface-container-high transition-colors font-label-sm shrink-0" onclick="insertTag('#Dua')" type="button">#Dua</button>
+</div>
+</div>
+<!-- Quick Automated Verification Callout -->
+<div class="bg-surface-container-low rounded-xl p-space-md shadow-sm flex gap-space-md items-start">
+<div class="w-9 h-9 rounded-full bg-primary-fixed flex items-center justify-center shrink-0 text-primary">
+<span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">verified_user</span>
+</div>
+<div class="flex-1 flex flex-col gap-1 min-w-0">
+<div class="flex items-center gap-2">
+<h2 class="font-label-lg text-label-lg text-primary">Automated Sacred Verification</h2>
+<span class="inline-flex items-center px-2 py-0.5 rounded-full bg-primary/10 text-primary font-label-sm text-[10px]">~2 mins</span>
+</div>
+<p class="font-body-sm text-body-sm text-on-surface-variant leading-normal">
+          Our mindful AI checks clips for authentic sacred text citations, sound audio ethics, and scholarly respect before circulating widely on Explore.
+        </p>
+</div>
+</div>
+<!-- Sacred Attributes & Metadata Stack -->
+<div class="bg-surface-container-lowest rounded-xl shadow-[0_4px_20px_-2px_rgba(27,42,38,0.04)] overflow-hidden">
+<!-- Section Header -->
+<div class="px-space-md pt-space-md pb-space-xs">
+<span class="font-label-sm text-outline uppercase tracking-wider">Islamic Context &amp; References</span>
+</div>
+<!-- Item 1: Topic & Category -->
+<div class="flex items-center justify-between px-space-md py-3.5 hover:bg-surface-container-low/50 transition-colors cursor-pointer group">
+<div class="flex items-center gap-space-md min-w-0">
+<div class="w-8 h-8 rounded-full bg-surface-container flex items-center justify-center text-primary shrink-0">
+<span class="material-symbols-outlined text-[20px]">category</span>
+</div>
+<div class="flex flex-col min-w-0">
+<span class="font-label-md text-on-surface truncate">Topic &amp; Category</span>
+<div class="flex items-center gap-1.5 mt-1 flex-wrap">
+<span class="inline-flex items-center px-2.5 py-0.5 rounded-full bg-primary-fixed/40 text-primary font-label-sm">Quran Tadabbur</span>
+<span class="inline-flex items-center px-2.5 py-0.5 rounded-full bg-surface-container text-on-surface-variant font-label-sm">Spiritual Habit</span>
+<span class="inline-flex items-center px-2 py-0.5 rounded-full bg-surface-container text-primary font-label-sm">+ Add</span>
+</div>
+</div>
+</div>
+<span class="material-symbols-outlined text-outline group-hover:text-primary transition-colors text-[20px]">chevron_right</span>
+</div>
+<!-- Item 2: Tag Scholar or Speaker -->
+<div class="flex items-center justify-between px-space-md py-3.5 hover:bg-surface-container-low/50 transition-colors cursor-pointer group">
+<div class="flex items-center gap-space-md min-w-0">
+<div class="w-8 h-8 rounded-full bg-surface-container flex items-center justify-center text-primary shrink-0">
+<span class="material-symbols-outlined text-[20px]">account_circle</span>
+</div>
+<div class="flex flex-col min-w-0">
+<span class="font-label-md text-on-surface truncate">Tag Scholar or Speaker</span>
+<div class="flex items-center gap-1.5 mt-0.5">
+<div class="w-4 h-4 rounded-full overflow-hidden shrink-0 bg-surface-container-high">
+<img class="w-full h-full object-cover" data-alt="Portrait silhouette of respected scholarly speaker Dr. Omar Suleiman in modest attire against an earth-toned background" src="https://lh3.googleusercontent.com/aida-public/AB6AXuBQcE8ATzkyioIGZs0CGxP3XznGakSrBkbcmfuDNY6mkFjZFy7-eMqttu2c62UAL1Iqz_kRT-HzY2v-RBxYb9BPf2YXk_Li9oY89miw8KoDGSUz60nqXo0DJGBk-nhTIrCnRvoA_07OKeWhq5g-iA9O56ZPyVkOvnwrXusVxNkjVT0P2z8Bjb5b9rvKvlMgHG6Le49DCC0neGizuucqGBSSPyFySQ0BzD5Uq9TGzLc"/>
+</div>
+<span class="font-body-sm text-body-sm text-on-surface font-medium truncate">Dr. Omar Suleiman</span>
+<span class="material-symbols-outlined text-[15px] text-secondary shrink-0" style="font-variation-settings: 'FILL' 1;">stars</span>
+</div>
+</div>
+</div>
+<span class="material-symbols-outlined text-outline group-hover:text-primary transition-colors text-[20px]">chevron_right</span>
+</div>
+<!-- Item 3: Attach Quran Reference -->
+<div class="flex items-center justify-between px-space-md py-3.5 hover:bg-surface-container-low/50 transition-colors cursor-pointer group">
+<div class="flex items-center gap-space-md min-w-0">
+<div class="w-8 h-8 rounded-full bg-secondary-fixed/50 flex items-center justify-center text-secondary shrink-0">
+<span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">menu_book</span>
+</div>
+<div class="flex flex-col min-w-0">
+<span class="font-label-md text-on-surface truncate">Verified Quran Reference</span>
+<div class="flex items-center gap-2 mt-0.5">
+<span class="font-body-sm text-body-sm text-primary font-medium">Surah Ad-Duha (93:5)</span>
+<span class="font-label-sm text-[11px] px-1.5 py-0.5 rounded bg-surface-container text-on-surface-variant">Ayah Link Attached</span>
+</div>
+</div>
+</div>
+<span class="material-symbols-outlined text-outline group-hover:text-primary transition-colors text-[20px]">chevron_right</span>
+</div>
+<!-- Item 4: Halal Audio / Recitation Track -->
+<div class="flex items-center justify-between px-space-md py-3.5 hover:bg-surface-container-low/50 transition-colors cursor-pointer group">
+<div class="flex items-center gap-space-md min-w-0">
+<div class="w-8 h-8 rounded-full bg-surface-container flex items-center justify-center text-primary shrink-0">
+<span class="material-symbols-outlined text-[20px]">graphic_eq</span>
+</div>
+<div class="flex flex-col min-w-0">
+<span class="font-label-md text-on-surface truncate">Recitation or Audio Track</span>
+<div class="flex items-center gap-1.5 mt-0.5">
+<span class="material-symbols-outlined text-[14px] text-primary">music_note</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant truncate">Gentle Rain &amp; Calm Recitation • Mishary Rashid</span>
+</div>
+</div>
+</div>
+<span class="material-symbols-outlined text-outline group-hover:text-primary transition-colors text-[20px]">chevron_right</span>
+</div>
+<!-- Item 5: Location / Sanctuary (Optional) -->
+<div class="flex items-center justify-between px-space-md py-3.5 hover:bg-surface-container-low/50 transition-colors cursor-pointer group">
+<div class="flex items-center gap-space-md min-w-0">
+<div class="w-8 h-8 rounded-full bg-surface-container flex items-center justify-center text-primary shrink-0">
+<span class="material-symbols-outlined text-[20px]">location_on</span>
+</div>
+<div class="flex flex-col min-w-0">
+<span class="font-label-md text-on-surface truncate">Location / Gathering</span>
+<span class="font-body-sm text-body-sm text-outline truncate mt-0.5">Add Masjid, study circle, or city</span>
+</div>
+</div>
+<span class="material-symbols-outlined text-outline group-hover:text-primary transition-colors text-[20px]">chevron_right</span>
+</div>
+</div>
+<!-- Audience & Reflection Settings -->
+<div class="bg-surface-container-lowest rounded-xl p-space-md shadow-[0_4px_20px_-2px_rgba(27,42,38,0.04)] flex flex-col gap-space-md">
+<div class="flex items-center justify-between">
+<span class="font-label-sm text-outline uppercase tracking-wider">Mindful Feed Preferences</span>
+</div>
+<!-- Community Discussion Toggle -->
+<div class="flex items-center justify-between gap-space-md">
+<div class="flex items-center gap-space-md min-w-0">
+<div class="w-8 h-8 rounded-full bg-surface-container flex items-center justify-center text-primary shrink-0">
+<span class="material-symbols-outlined text-[19px]">forum</span>
+</div>
+<div class="flex flex-col min-w-0">
+<span class="font-label-md text-on-surface">Allow Community Tadabbur</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant">Invites brotherly &amp; sisterly reflections</span>
+</div>
+</div>
+<!-- Accessible Custom Toggle -->
+<button aria-checked="true" class="w-12 h-6 flex items-center bg-primary rounded-full p-1 cursor-pointer transition-colors duration-200 ease-in-out shrink-0" onclick="toggleSwitch(this)" role="switch" type="button">
+<span class="w-4 h-4 bg-on-primary rounded-full shadow-md transform translate-x-6 transition-transform duration-200 ease-in-out"></span>
+</button>
+</div>
+<!-- Share to Public Explore Feed Toggle -->
+<div class="flex items-center justify-between gap-space-md">
+<div class="flex items-center gap-space-md min-w-0">
+<div class="w-8 h-8 rounded-full bg-surface-container flex items-center justify-center text-primary shrink-0">
+<span class="material-symbols-outlined text-[19px]">explore</span>
+</div>
+<div class="flex flex-col min-w-0">
+<span class="font-label-md text-on-surface">Share to Global Explore</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant">Clip will circulate to mindful seekers</span>
+</div>
+</div>
+<!-- Accessible Custom Toggle -->
+<button aria-checked="true" class="w-12 h-6 flex items-center bg-primary rounded-full p-1 cursor-pointer transition-colors duration-200 ease-in-out shrink-0" onclick="toggleSwitch(this)" role="switch" type="button">
+<span class="w-4 h-4 bg-on-primary rounded-full shadow-md transform translate-x-6 transition-transform duration-200 ease-in-out"></span>
+</button>
+</div>
+<!-- Scholarly Attribution AI Note -->
+<div class="flex items-center justify-between gap-space-md">
+<div class="flex items-center gap-space-md min-w-0">
+<div class="w-8 h-8 rounded-full bg-surface-container flex items-center justify-center text-secondary shrink-0">
+<span class="material-symbols-outlined text-[19px]">auto_stories</span>
+</div>
+<div class="flex flex-col min-w-0">
+<span class="font-label-md text-on-surface">AI Audio Transcription</span>
+<span class="font-body-sm text-body-sm text-on-surface-variant">Generates verified English &amp; Arabic subtitles</span>
+</div>
+</div>
+<button aria-checked="true" class="w-12 h-6 flex items-center bg-primary rounded-full p-1 cursor-pointer transition-colors duration-200 ease-in-out shrink-0" onclick="toggleSwitch(this)" role="switch" type="button">
+<span class="w-4 h-4 bg-on-primary rounded-full shadow-md transform translate-x-6 transition-transform duration-200 ease-in-out"></span>
+</button>
+</div>
+</div>
+<!-- Final Submission & Intention Anchor -->
+<div class="flex flex-col gap-space-sm pt-2">
+<button class="w-full h-13 py-3 px-space-lg rounded-full bg-primary text-on-primary font-label-lg text-label-lg shadow-md hover:bg-primary-container active:scale-[0.99] transition-all flex items-center justify-center gap-2" type="button">
+<span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;">send</span>
+<span>Share to Barakah</span>
+</button>
+<div class="flex items-center justify-center gap-1.5 text-center text-outline">
+<span class="material-symbols-outlined text-[14px]">lock</span>
+<span class="font-label-sm text-[11px]">Protected by Barakah Sacred Content Trust Protocol</span>
+</div>
+</div>
+</div>
+</div>
+<script>
+  function toggleSwitch(btn) {
+    const isChecked = btn.getAttribute('aria-checked') === 'true';
+    btn.setAttribute('aria-checked', !isChecked);
+    const knob = btn.querySelector('span');
+    if (isChecked) {
+      btn.classList.remove('bg-primary');
+      btn.classList.add('bg-outline-variant');
+      knob.classList.remove('translate-x-6');
+      knob.classList.add('translate-x-0');
+    } else {
+      btn.classList.remove('bg-outline-variant');
+      btn.classList.add('bg-primary');
+      knob.classList.remove('translate-x-0');
+      knob.classList.add('translate-x-6');
+    }
+  }
+
+  function insertTag(tag) {
+    const textarea = document.getElementById('caption-input');
+    if (!textarea) return;
+    const current = textarea.value.trim();
+    if (current.includes(tag)) return;
+    textarea.value = current ? current + ' ' + tag : tag;
+    const counter = document.getElementById('char-count');
+    if (counter) {
+      counter.innerText = textarea.value.length + '/1000';
+    }
+    textarea.focus();
+  }
+
+  const captionBox = document.getElementById('caption-input');
+  if (captionBox) {
+    captionBox.addEventListener('input', (e) => {
+      const counter = document.getElementById('char-count');
+      if (counter) {
+        counter.innerText = e.target.value.length + '/1000';
+      }
+    });
+  }
+</script></main></body></html>
