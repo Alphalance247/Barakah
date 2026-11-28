@@ -1,11 +1,17 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { useQuery } from "@tanstack/react-query";
 import { useTheme } from "@/hooks/useTheme";
 import { BottomNav } from "@/components/layout/BottomNav";
 import { MaterialIcon } from "@/components/common/MaterialIcon";
+import {
+  clearAuthSession,
+  apiRequest,
+  getCookieAuthUser,
+} from "@/lib/apiClient";
 
 interface ProfileMediaCard {
   id: string;
@@ -84,12 +90,47 @@ export function ProfileView() {
   const [dailyLimit, setDailyLimit] = useState<20 | 30 | 50>(20);
   const [pendingLimit, setPendingLimit] = useState<20 | 30 | 50>(20);
   const [isEditingProfile, setIsEditingProfile] = useState(false);
-  const [displayName, setDisplayName] = useState("Brother Tariq Al-Hashimi");
-  const [handle, setHandle] = useState("@tariq.hashimi");
+  const cookieUser = getCookieAuthUser();
+  const [displayName, setDisplayName] = useState(
+    cookieUser?.full_name || "Brother Tariq Al-Hashimi"
+  );
+  const [handle, setHandle] = useState(
+    cookieUser?.username ? `@${cookieUser.username}` : "@tariq.hashimi"
+  );
   const [bio, setBio] = useState(
     "Sharing intentional Tadabbur reflections, Qur'an insights, and Fajr reminders for daily peace."
   );
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  // Sync live authenticated profile from Django backend
+  const profileQuery = useQuery({
+    queryKey: ["my-profile"],
+    queryFn: () =>
+      apiRequest<{
+        username: string;
+        full_name: string;
+        email: string;
+        bio: string;
+        daily_watch_limit: 20 | 30 | 50;
+      }>("/profiles/me", { method: "GET" }),
+  });
+
+  useEffect(() => {
+    if (profileQuery.data) {
+      setDisplayName(profileQuery.data.full_name);
+      setHandle(`@${profileQuery.data.username}`);
+      if (profileQuery.data.bio) {
+        setBio(profileQuery.data.bio);
+      }
+      if (
+        profileQuery.data.daily_watch_limit === 20 ||
+        profileQuery.data.daily_watch_limit === 30 ||
+        profileQuery.data.daily_watch_limit === 50
+      ) {
+        setDailyLimit(profileQuery.data.daily_watch_limit);
+      }
+    }
+  }, [profileQuery.data]);
 
   const watchedToday = 4;
   const remainingToday = Math.max(0, dailyLimit - watchedToday);
@@ -553,7 +594,15 @@ export function ProfileView() {
               {/* Log out */}
               <button
                 type="button"
-                onClick={() => router.push("/welcome")}
+                onClick={async () => {
+                  try {
+                    await apiRequest("/auth/logout", { method: "POST" });
+                  } catch {
+                    // Best-effort server cookie clear
+                  }
+                  clearAuthSession();
+                  router.push("/welcome");
+                }}
                 className="w-full flex items-center justify-between py-2 px-1 hover:bg-surface-container-low transition-colors rounded-lg cursor-pointer text-left"
               >
                 <div className="flex items-center gap-2 min-w-0">

@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect, useCallback } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { AllCaughtUpView } from "./AllCaughtUpView";
 import { CommentsSheet } from "@/components/comments";
 import { BottomNav } from "@/components/layout/BottomNav";
@@ -13,6 +14,8 @@ import {
 import { resolveCreatorSlug } from "@/components/profile";
 import { MAX_CLIP_DURATION_SECONDS } from "@/constants/barakah";
 import { MaterialIcon } from "@/components/common/MaterialIcon";
+import { VideoStreamStatusOverlay } from "@/components/common/UIStates";
+import { isUserAuthenticated } from "@/lib/apiClient";
 
 function formatCompactCount(num: number): string {
   if (num >= 1000) {
@@ -32,6 +35,7 @@ interface SingleReelStageProps {
   onOpenComments: () => void;
   onClipEndedOrCapped: () => void;
   onShowToast: (msg: string) => void;
+  onRequireLogin: () => void;
 }
 
 function SingleReelStage({
@@ -45,6 +49,7 @@ function SingleReelStage({
   onOpenComments,
   onClipEndedOrCapped,
   onShowToast,
+  onRequireLogin,
 }: SingleReelStageProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [isPlaying, setIsPlaying] = useState(true);
@@ -57,6 +62,25 @@ function SingleReelStage({
   const [isBookmarked, setIsBookmarked] = useState(index === 0);
   const [isFollowing, setIsFollowing] = useState(false);
   const [isCaptionExpanded, setIsCaptionExpanded] = useState(false);
+  const [streamState, setStreamState] = useState<
+    "ready" | "buffering" | "network-error"
+  >("ready");
+
+  const handleRetryVideoStream = () => {
+    const vid = videoRef.current;
+    if (!vid) return;
+    setStreamState("buffering");
+    vid.load();
+    vid
+      .play()
+      .then(() => {
+        setIsPlaying(true);
+        setStreamState("ready");
+      })
+      .catch(() => {
+        setStreamState("network-error");
+      });
+  };
 
   // Sync play/pause when user scrolls this reel into or out of view
   useEffect(() => {
@@ -147,10 +171,23 @@ function SingleReelStage({
         playsInline
         loop={false}
         onLoadedMetadata={handleLoadedMetadata}
+        onWaiting={() => setStreamState("buffering")}
+        onCanPlay={() => setStreamState("ready")}
+        onPlaying={() => setStreamState("ready")}
+        onError={() => setStreamState("network-error")}
         onTimeUpdate={handleTimeUpdate}
         onEnded={onClipEndedOrCapped}
         className="absolute inset-0 w-full h-[calc(100dvh-5rem)] object-contain bg-black"
       />
+
+      {/* Video Buffering & Network Issue Reusable Overlay */}
+      {streamState !== "ready" && (
+        <VideoStreamStatusOverlay
+          status={streamState}
+          scholarName={clip.scholar}
+          onRetry={handleRetryVideoStream}
+        />
+      )}
 
       {/* Calibrated Scrim Overlays (Reels/Shorts Style) */}
       {/* Subtle Top Scrim for Status and Navigation Controls */}
@@ -247,20 +284,28 @@ function SingleReelStage({
 
       {/* Right Edge Floating Action Rail (Shorts / Reels System) */}
       <aside className="absolute right-3.5 bottom-24 z-30 flex flex-col items-center gap-4">
-        {/* Like Action */}
+        {/* Like Action (Guests are redirected to Log In) */}
         <button
           type="button"
-          onClick={() => setIsLiked((prev) => !prev)}
+          onClick={() => {
+            if (!isUserAuthenticated()) {
+              onRequireLogin();
+              return;
+            }
+            setIsLiked((prev) => !prev);
+          }}
           className="flex flex-col items-center group focus:outline-none cursor-pointer"
         >
           <div className="w-11 h-11 rounded-full bg-black/35 backdrop-blur-md border border-white/10 flex items-center justify-center text-white shadow-md active:scale-90 transition-all duration-200">
-            <MaterialIcon name="favorite" className={`text-2xl drop-shadow-md transition-colors ${
+            <MaterialIcon
+              name="favorite"
+              className={`text-2xl drop-shadow-md transition-colors ${
                 isLiked ? "text-error" : ""
               }`}
               style={{
                 fontVariationSettings: isLiked ? "'FILL' 1" : "'FILL' 0",
               }}
-             />
+            />
           </div>
           <span className="text-xs leading-4 text-white mt-1 drop-shadow-md font-semibold tracking-tight">
             {displayedLikes}
@@ -274,17 +319,24 @@ function SingleReelStage({
           className="flex flex-col items-center group focus:outline-none cursor-pointer"
         >
           <div className="w-11 h-11 rounded-full bg-black/35 backdrop-blur-md border border-white/10 flex items-center justify-center text-white shadow-md active:scale-90 transition-all duration-200">
-            <MaterialIcon name="chat_bubble" className="text-2xl drop-shadow-md" />
+            <MaterialIcon
+              name="chat_bubble"
+              className="text-2xl drop-shadow-md"
+            />
           </div>
           <span className="text-xs leading-4 text-white mt-1 drop-shadow-md font-semibold tracking-tight">
             {clip.commentsCount}
           </span>
         </button>
 
-        {/* Bookmark / Save Button with Warm Gold Accent */}
+        {/* Bookmark / Save Button with Warm Gold Accent (Guests are redirected to Log In) */}
         <button
           type="button"
           onClick={() => {
+            if (!isUserAuthenticated()) {
+              onRequireLogin();
+              return;
+            }
             setIsBookmarked((prev) => !prev);
             onShowToast(
               !isBookmarked
@@ -373,6 +425,10 @@ function SingleReelStage({
           <button
             type="button"
             onClick={() => {
+              if (!isUserAuthenticated()) {
+                onRequireLogin();
+                return;
+              }
               setIsFollowing((prev) => !prev);
               onShowToast(
                 !isFollowing
@@ -439,6 +495,7 @@ interface HomeFeedViewProps {
 }
 
 export function HomeFeedView({ initialMode = "feed" }: HomeFeedViewProps) {
+  const router = useRouter();
   const [mode, setMode] = useState<"feed" | "comments" | "caught-up">(
     initialMode
   );
@@ -455,6 +512,10 @@ export function HomeFeedView({ initialMode = "feed" }: HomeFeedViewProps) {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(null), 2600);
   }, []);
+
+  const redirectToLogin = useCallback(() => {
+    router.push("/auth?mode=login&next=/feed");
+  }, [router]);
 
   const handleScroll = () => {
     const container = scrollerRef.current;
@@ -541,6 +602,11 @@ export function HomeFeedView({ initialMode = "feed" }: HomeFeedViewProps) {
             isMuted={isMuted}
             feedTab={feedTab}
             onChangeFeedTab={(tab) => {
+              // Guests cannot access the Following feed without logging in
+              if (tab === "following" && !isUserAuthenticated()) {
+                redirectToLogin();
+                return;
+              }
               setFeedTab(tab);
               showToast(
                 tab === "following"
@@ -552,6 +618,7 @@ export function HomeFeedView({ initialMode = "feed" }: HomeFeedViewProps) {
             onOpenComments={() => setMode("comments")}
             onClipEndedOrCapped={() => scrollToClipIndex(idx + 1)}
             onShowToast={showToast}
+            onRequireLogin={redirectToLogin}
           />
         ))}
       </div>

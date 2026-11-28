@@ -1,20 +1,62 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { useMutation } from "@tanstack/react-query";
 import { MaterialIcon } from "@/components/common/MaterialIcon";
+import { ErrorState } from "@/components/common/UIStates";
+import { apiRequest } from "@/lib/apiClient";
 
 export function ForgotPasswordForm() {
+  const router = useRouter();
   const [email, setEmail] = useState("");
-  const [status, setStatus] = useState<"idle" | "sending" | "sent">("idle");
+  const [touched, setTouched] = useState(false);
+
+  const isEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim());
+  const clientEmailError =
+    touched && !isEmailValid
+      ? "Please enter a valid registered email address (e.g. yusuf@example.com)."
+      : null;
+
+  const resetMutation = useMutation({
+    mutationFn: async (targetEmail: string) =>
+      apiRequest<{
+        status: string;
+        email: string;
+        next_step: string;
+        message: string;
+        verification_code_preview?: string | null;
+      }>("/auth/forgot-password", {
+        method: "POST",
+        data: { email: targetEmail.trim().toLowerCase() },
+      }),
+    onSuccess: (res) => {
+      const codeQuery = res.verification_code_preview
+        ? `&code=${encodeURIComponent(res.verification_code_preview)}`
+        : "";
+      setTimeout(() => {
+        router.push(
+          `/reset-password?email=${encodeURIComponent(res.email)}${codeQuery}`
+        );
+      }, 950);
+    },
+  });
+
+  const status: "idle" | "sending" | "sent" = resetMutation.isPending
+    ? "sending"
+    : resetMutation.isSuccess
+      ? "sent"
+      : "idle";
+
+  const errorMsg =
+    resetMutation.error instanceof Error ? resetMutation.error.message : null;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (status !== "idle") return;
-    setStatus("sending");
-    setTimeout(() => {
-      setStatus("sent");
-    }, 800);
+    setTouched(true);
+    if (!isEmailValid || resetMutation.isPending) return;
+    resetMutation.mutate(email);
   };
 
   return (
@@ -70,6 +112,16 @@ export function ForgotPasswordForm() {
 
         {/* Form Content */}
         <form onSubmit={handleSubmit} className="flex flex-col gap-4 w-full">
+          {errorMsg && (
+            <ErrorState
+              compact
+              title="Reset link issue"
+              message={errorMsg}
+              onRetry={() => resetMutation.reset()}
+              retryLabel="Try again"
+            />
+          )}
+
           {/* Email Input Card */}
           <div className="flex flex-col gap-1.5 text-left">
             <label
@@ -86,18 +138,24 @@ export function ForgotPasswordForm() {
                 id="emailInput"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
+                onBlur={() => setTouched(true)}
                 className="w-full pl-12 pr-4 py-3.5 bg-transparent text-sm leading-5 text-on-surface placeholder:text-outline-variant focus:outline-none rounded-xl"
                 placeholder="yusuf@example.com"
                 required
                 type="email"
               />
             </div>
+            {clientEmailError && (
+              <p className="text-[11px] leading-3.5 text-error font-medium px-1">
+                {clientEmailError}
+              </p>
+            )}
           </div>
 
           {/* Primary Action Button */}
           <button
-            disabled={status !== "idle"}
-            className={`w-full mt-1 py-3.5 px-6 rounded-full text-on-primary text-sm leading-5 font-semibold flex items-center justify-center gap-2 shadow-md transition-all active:scale-[0.98] cursor-pointer ${
+            disabled={!isEmailValid || status !== "idle"}
+            className={`w-full mt-1 py-3.5 px-6 rounded-full text-on-primary text-sm leading-5 font-semibold flex items-center justify-center gap-2 shadow-md transition-all active:scale-[0.98] cursor-pointer disabled:opacity-50 disabled:pointer-events-none ${
               status === "sent"
                 ? "bg-tertiary-container"
                 : "bg-primary-container active:bg-primary-dark"

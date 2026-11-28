@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { BottomNav } from "@/components/layout/BottomNav";
 import { MaterialIcon } from "@/components/common/MaterialIcon";
+import { isUserAuthenticated } from "@/lib/apiClient";
 
 export interface PublicCreatorProfileData {
   slug: string;
@@ -457,10 +458,18 @@ export function PublicProfileView({ handle }: PublicProfileViewProps) {
                 </div>
               </div>
 
-              {/* CTA Action Row */}
+              {/* CTA Action Row (Guests are redirected to Log In on Follow / Bell) */}
               <div className="flex items-center gap-1.5 mt-0.5">
                 <button
                   onClick={() => {
+                    if (!isUserAuthenticated()) {
+                      router.push(
+                        `/auth?mode=login&next=${encodeURIComponent(
+                          `/creator/${slug}`
+                        )}`
+                      );
+                      return;
+                    }
                     setIsFollowing((prev) => !prev);
                     triggerToast(
                       !isFollowing
@@ -475,13 +484,24 @@ export function PublicProfileView({ handle }: PublicProfileViewProps) {
                   }`}
                   type="button"
                 >
-                  <MaterialIcon name={isFollowing ? "check" : "add"} className="text-lg" />
+                  <MaterialIcon
+                    name={isFollowing ? "check" : "add"}
+                    className="text-lg"
+                  />
                   <span>{isFollowing ? "Following" : "Follow"}</span>
                 </button>
 
                 <button
                   aria-label="Toggle lecture reminders"
                   onClick={() => {
+                    if (!isUserAuthenticated()) {
+                      router.push(
+                        `/auth?mode=login&next=${encodeURIComponent(
+                          `/creator/${slug}`
+                        )}`
+                      );
+                      return;
+                    }
                     setAlertsOn((prev) => !prev);
                     triggerToast(
                       !alertsOn

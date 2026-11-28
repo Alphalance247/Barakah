@@ -1,31 +1,210 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { MaterialIcon } from "@/components/common/MaterialIcon";
+import { ErrorState } from "@/components/common/UIStates";
+import {
+  apiRequest,
+  ApiClientError,
+  saveAuthSession,
+  type AuthResponse,
+} from "@/lib/apiClient";
+import {
+  fetchCountriesList,
+  FALLBACK_COUNTRIES,
+} from "@/lib/countriesApi";
 
 interface AuthFormProps {
   initialMode?: "signup" | "login";
 }
 
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+function validateFullName(name: string): string | null {
+  const trimmed = name.trim();
+  if (!trimmed) return "Full name is required.";
+  if (trimmed.length < 2) return "Full name must be at least 2 characters.";
+  if (!/[a-zA-Z\u0600-\u06FF]/.test(trimmed)) {
+    return "Full name must include letters.";
+  }
+  return null;
+}
+
+function validateEmail(email: string): string | null {
+  const trimmed = email.trim();
+  if (!trimmed) return "Email address is required.";
+  if (!EMAIL_PATTERN.test(trimmed)) {
+    return "Please enter a valid email address (e.g. yusuf@example.com).";
+  }
+  return null;
+}
+
+function validatePassword(password: string, isSignup: boolean): string | null {
+  if (!password) return "Password is required.";
+  if (password.length < 8) {
+    return "Password must be at least 8 characters long.";
+  }
+  if (
+    isSignup &&
+    (!/[a-zA-Z]/.test(password) || !/[0-9!@#$%^&*._-]/.test(password))
+  ) {
+    return "Include at least one letter and one number or symbol.";
+  }
+  return null;
+}
+
 export function AuthForm({ initialMode = "signup" }: AuthFormProps) {
   const router = useRouter();
-  const [isSignup, setIsSignup] = useState(initialMode === "signup");
+  const [isSignup, setIsSignup] = useState(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("mode") === "login") return false;
+      if (params.get("mode") === "signup") return true;
+    }
+    return initialMode === "signup";
+  });
+
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [country, setCountry] = useState("US");
+  const [country, setCountry] = useState("NG");
   const [showPassword, setShowPassword] = useState(false);
+
+  // Fetch all world countries from REST Countries API via TanStack Query + Axios
+  const countriesQuery = useQuery({
+    queryKey: ["rest-countries-list"],
+    queryFn: fetchCountriesList,
+    initialData: FALLBACK_COUNTRIES,
+    staleTime: 24 * 60 * 60 * 1000, // Cache for 24 hours
+  });
+
+  const countriesList = countriesQuery.data ?? FALLBACK_COUNTRIES;
+
+  // Track which fields the user has interacted with so we don't show red errors before they type
+  const [touched, setTouched] = useState<{
+    fullName?: boolean;
+    email?: boolean;
+    password?: boolean;
+  }>({});
+  const [serverFieldErrors, setServerFieldErrors] = useState<
+    Record<string, string>
+  >({});
+
+  // Real-time client-side field validation
+  const clientErrors = useMemo(() => {
+    const errors: {
+      fullName?: string | null;
+      email?: string | null;
+      password?: string | null;
+      country?: string | null;
+    } = {};
+
+    if (isSignup) {
+      errors.fullName = validateFullName(fullName);
+      if (!country || country.trim().length < 2) {
+        errors.country = "Please select a valid country or region.";
+      }
+    }
+    errors.email = validateEmail(email);
+    errors.password = validatePassword(password, isSignup);
+
+    return errors;
+  }, [fullName, email, password, country, isSignup]);
+
+  const isFormValid = useMemo(() => {
+    if (isSignup && (clientErrors.fullName || clientErrors.country)) {
+      return false;
+    }
+    return !clientErrors.email && !clientErrors.password;
+  }, [isSignup, clientErrors]);
+
+  const authMutation = useMutation({
+    mutationFn: async () => {
+      const endpoint = isSignup ? "/auth/signup" : "/auth/login";
+      const payload = isSignup
+        ? {
+            full_name: fullName.trim(),
+            email: email.trim().toLowerCase(),
+            password,
+            country,
+          }
+        : {
+            email: email.trim().toLowerCase(),
+            password,
+          };
+
+      return apiRequest<AuthResponse>(endpoint, {
+        method: "POST",
+        data: payload,
+      });
+    },
+    onSuccess: (res) => {
+      saveAuthSession(res.access_token, res.user);
+      const nextQuery =
+        typeof window !== "undefined"
+          ? new URLSearchParams(window.location.search).get("next")
+          : null;
+      const baseNextStep =
+        (!isSignup && nextQuery) ||
+        res.next_step ||
+        (isSignup ? "/verify-email" : "/feed");
+      if (
+        res.verification_code_preview &&
+        baseNextStep.startsWith("/verify-email")
+      ) {
+        const separator = baseNextStep.includes("?") ? "&" : "?";
+        router.push(
+          `${baseNextStep}${separator}code=${encodeURIComponent(
+            res.verification_code_preview
+          )}`
+        );
+      } else {
+        router.push(baseNextStep);
+      }
+    },
+    onError: (err) => {
+      if (err instanceof ApiClientError && err.fieldErrors) {
+        setServerFieldErrors(err.fieldErrors);
+      }
+    },
+  });
+
+  const handleModeSwitch = (signupMode: boolean) => {
+    setIsSignup(signupMode);
+    setTouched({});
+    setServerFieldErrors({});
+    authMutation.reset();
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (isSignup) {
-      router.push("/onboarding");
-    } else {
-      router.push("/feed");
+    setTouched({ fullName: true, email: true, password: true });
+    setServerFieldErrors({});
+    authMutation.reset();
+
+    // Block submission completely if frontend validation fails—never hit the server with invalid input
+    if (!isFormValid) {
+      return;
     }
+
+    authMutation.mutate();
   };
+
+  const isLoading = authMutation.isPending;
+  const fullNameError =
+    serverFieldErrors.full_name ||
+    (touched.fullName ? clientErrors.fullName : null);
+  const emailError =
+    serverFieldErrors.email || (touched.email ? clientErrors.email : null);
+  const passwordError =
+    serverFieldErrors.password ||
+    (touched.password ? clientErrors.password : null);
+
+  const bannerErrorMsg =
+    authMutation.error instanceof Error ? authMutation.error.message : null;
 
   return (
     <main className="flex-1 flex flex-col relative w-full min-h-screen bg-surface text-on-surface">
@@ -82,7 +261,7 @@ export function AuthForm({ initialMode = "signup" }: AuthFormProps) {
         {/* Segmented Toggle */}
         <div className="bg-surface-container p-1 rounded-full flex items-center mb-6 shadow-2xs">
           <button
-            onClick={() => setIsSignup(true)}
+            onClick={() => handleModeSwitch(true)}
             className={`flex-1 py-2.5 rounded-full text-sm leading-5 font-semibold transition-all cursor-pointer ${
               isSignup
                 ? "bg-primary-container text-on-primary shadow-2xs"
@@ -93,7 +272,7 @@ export function AuthForm({ initialMode = "signup" }: AuthFormProps) {
             Sign Up
           </button>
           <button
-            onClick={() => setIsSignup(false)}
+            onClick={() => handleModeSwitch(false)}
             className={`flex-1 py-2.5 rounded-full text-sm leading-5 font-semibold transition-all cursor-pointer ${
               !isSignup
                 ? "bg-primary-container text-on-primary shadow-2xs"
@@ -106,7 +285,20 @@ export function AuthForm({ initialMode = "signup" }: AuthFormProps) {
         </div>
 
         {/* Form */}
-        <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+        <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
+          {bannerErrorMsg && (
+            <ErrorState
+              compact
+              title={isSignup ? "Sign up issue" : "Sign in issue"}
+              message={bannerErrorMsg}
+              onRetry={() => {
+                setServerFieldErrors({});
+                authMutation.reset();
+              }}
+              retryLabel="Dismiss"
+            />
+          )}
+
           {/* Full Name Field (Sign Up only) */}
           {isSignup && (
             <div className="flex flex-col gap-1.5 transition-all">
@@ -116,17 +308,52 @@ export function AuthForm({ initialMode = "signup" }: AuthFormProps) {
               >
                 Full Name
               </label>
-              <div className="relative flex items-center bg-surface-container-lowest rounded-2xl shadow-2xs px-4 py-3.5">
-                <MaterialIcon name="person" className="text-outline text-xl mr-3" />
+              <div
+                className={`relative flex items-center bg-surface-container-lowest rounded-2xl shadow-2xs px-4 py-3.5 transition-all ${
+                  fullNameError
+                    ? "ring-1 ring-error"
+                    : touched.fullName && !clientErrors.fullName
+                      ? "ring-1 ring-primary-container/50"
+                      : ""
+                }`}
+              >
+                <MaterialIcon
+                  name="person"
+                  className="text-outline text-xl mr-3"
+                />
                 <input
                   id="fullname"
                   value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
+                  onChange={(e) => {
+                    setFullName(e.target.value);
+                    if (serverFieldErrors.full_name) {
+                      setServerFieldErrors((prev) => ({
+                        ...prev,
+                        full_name: "",
+                      }));
+                    }
+                  }}
+                  onBlur={() =>
+                    setTouched((prev) => ({ ...prev, fullName: true }))
+                  }
                   className="w-full bg-transparent text-sm leading-5 text-on-surface placeholder:text-outline/70 focus:outline-none"
                   placeholder="Yusuf Ahmad"
                   type="text"
+                  autoComplete="name"
                 />
+                {touched.fullName && !clientErrors.fullName && (
+                  <MaterialIcon
+                    name="check_circle"
+                    filled
+                    className="text-primary-container text-base ml-2"
+                  />
+                )}
               </div>
+              {fullNameError && (
+                <p className="text-[11px] leading-3.5 text-error font-medium px-1">
+                  {fullNameError}
+                </p>
+              )}
             </div>
           )}
 
@@ -138,17 +365,44 @@ export function AuthForm({ initialMode = "signup" }: AuthFormProps) {
             >
               Email Address
             </label>
-            <div className="relative flex items-center bg-surface-container-lowest rounded-2xl shadow-2xs px-4 py-3.5">
+            <div
+              className={`relative flex items-center bg-surface-container-lowest rounded-2xl shadow-2xs px-4 py-3.5 transition-all ${
+                emailError
+                  ? "ring-1 ring-error"
+                  : touched.email && !clientErrors.email
+                    ? "ring-1 ring-primary-container/50"
+                    : ""
+              }`}
+            >
               <MaterialIcon name="mail" className="text-outline text-xl mr-3" />
               <input
                 id="email"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  if (serverFieldErrors.email) {
+                    setServerFieldErrors((prev) => ({ ...prev, email: "" }));
+                  }
+                }}
+                onBlur={() => setTouched((prev) => ({ ...prev, email: true }))}
                 className="w-full bg-transparent text-sm leading-5 text-on-surface placeholder:text-outline/70 focus:outline-none"
                 placeholder="yusuf@example.com"
                 type="email"
+                autoComplete="email"
               />
+              {touched.email && !clientErrors.email && !serverFieldErrors.email && (
+                <MaterialIcon
+                  name="check_circle"
+                  filled
+                  className="text-primary-container text-base ml-2"
+                />
+              )}
             </div>
+            {emailError && (
+              <p className="text-[11px] leading-3.5 text-error font-medium px-1">
+                {emailError}
+              </p>
+            )}
           </div>
 
           {/* Password Field */}
@@ -169,17 +423,39 @@ export function AuthForm({ initialMode = "signup" }: AuthFormProps) {
                 </Link>
               )}
             </div>
-            <div className="relative flex items-center bg-surface-container-lowest rounded-2xl shadow-2xs px-4 py-3.5">
+            <div
+              className={`relative flex items-center bg-surface-container-lowest rounded-2xl shadow-2xs px-4 py-3.5 transition-all ${
+                passwordError
+                  ? "ring-1 ring-error"
+                  : touched.password && !clientErrors.password
+                    ? "ring-1 ring-primary-container/50"
+                    : ""
+              }`}
+            >
               <MaterialIcon name="lock" className="text-outline text-xl mr-3" />
               <input
                 id="password"
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                  if (serverFieldErrors.password) {
+                    setServerFieldErrors((prev) => ({
+                      ...prev,
+                      password: "",
+                    }));
+                  }
+                }}
+                onBlur={() =>
+                  setTouched((prev) => ({ ...prev, password: true }))
+                }
                 className="w-full bg-transparent text-sm leading-5 text-on-surface placeholder:text-outline/70 focus:outline-none pr-8"
                 placeholder={
-                  isSignup ? "Create a gentle password" : "Enter your password"
+                  isSignup
+                    ? "Min. 8 chars with letter & number"
+                    : "Enter your password"
                 }
                 type={showPassword ? "text" : "password"}
+                autoComplete={isSignup ? "new-password" : "current-password"}
               />
               <button
                 aria-label="Toggle password visibility"
@@ -187,9 +463,23 @@ export function AuthForm({ initialMode = "signup" }: AuthFormProps) {
                 className="text-outline hover:text-on-surface transition-colors flex items-center justify-center cursor-pointer"
                 type="button"
               >
-                <MaterialIcon name={showPassword ? "visibility" : "visibility_off"} className="text-xl" />
+                <MaterialIcon
+                  name={showPassword ? "visibility" : "visibility_off"}
+                  className="text-xl"
+                />
               </button>
             </div>
+            {passwordError ? (
+              <p className="text-[11px] leading-3.5 text-error font-medium px-1">
+                {passwordError}
+              </p>
+            ) : (
+              isSignup && (
+                <p className="text-[11px] leading-3.5 text-on-surface-variant px-1">
+                  Use 8+ characters with at least one letter and one number.
+                </p>
+              )
+            )}
           </div>
 
           {/* Country / Region Field from Stitch Sign Up Screen (Sign Up only) */}
@@ -206,45 +496,48 @@ export function AuthForm({ initialMode = "signup" }: AuthFormProps) {
                   Country / Region
                 </label>
                 <div className="relative flex items-center bg-surface-container-lowest rounded-2xl shadow-2xs px-4 py-3.5">
-                  <MaterialIcon name="public" className="text-outline text-xl mr-3" />
+                  <MaterialIcon
+                    name="public"
+                    className="text-outline text-xl mr-3"
+                  />
                   <select
                     id="country"
                     value={country}
                     onChange={(e) => setCountry(e.target.value)}
                     className="w-full bg-transparent text-sm leading-5 text-on-surface focus:outline-none appearance-none cursor-pointer pr-6"
                   >
-                    <option value="US">United States 🇺🇸</option>
-                    <option value="GB">United Kingdom 🇬🇧</option>
-                    <option value="CA">Canada 🇨🇦</option>
-                    <option value="AE">United Arab Emirates 🇦🇪</option>
-                    <option value="SA">Saudi Arabia 🇸🇦</option>
-                    <option value="PK">Pakistan 🇵🇰</option>
-                    <option value="ID">Indonesia 🇮🇩</option>
-                    <option value="MY">Malaysia 🇲🇾</option>
-                    <option value="TR">Turkey 🇹🇷</option>
-                    <option value="OTHER">Other Country / Region</option>
+                    {countriesList.map((item) => (
+                      <option key={item.code} value={item.code}>
+                        {item.name} {item.flag}
+                      </option>
+                    ))}
                   </select>
-                  <MaterialIcon name="expand_more" className="text-outline text-xl absolute right-4 pointer-events-none" />
+                  <MaterialIcon
+                    name="expand_more"
+                    className="text-outline text-xl absolute right-4 pointer-events-none"
+                  />
                 </div>
               </div>
-
-              {/* <div className="flex items-center gap-1.5 px-1 -mt-1">
-                <MaterialIcon name="lock" className="text-outline text-sm" />
-                <p className="text-[11px] leading-3.5 text-on-surface-variant">
-                  Used gently for prayer times &amp; tailored content. Never
-                  shared.
-                </p>
-              </div> */}
             </div>
           )}
 
-          {/* Primary CTA */}
+          {/* Primary CTA — Disabled until all required inputs pass client-side validation */}
           <button
-            className="w-full mt-2 py-3.5 px-6 rounded-full bg-primary-container text-on-primary text-sm leading-5 font-semibold shadow-md hover:bg-primary-dark active:scale-[0.99] transition-all flex items-center justify-center gap-2 cursor-pointer"
+            disabled={!isFormValid || isLoading}
+            className="w-full mt-2 py-3.5 px-6 rounded-full bg-primary-container text-on-primary text-sm leading-5 font-semibold shadow-md hover:bg-primary-dark active:scale-[0.99] transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:pointer-events-none"
             type="submit"
           >
-            <span>Continue</span>
-            <MaterialIcon name="arrow_forward" className="text-lg" />
+            <span>
+              {isLoading
+                ? isSignup
+                  ? "Creating Sanctuary Account..."
+                  : "Signing In..."
+                : "Continue"}
+            </span>
+            <MaterialIcon
+              name={isLoading ? "progress_activity" : "arrow_forward"}
+              className={`text-lg ${isLoading ? "animate-spin" : ""}`}
+            />
           </button>
         </form>
 
@@ -291,9 +584,11 @@ export function AuthForm({ initialMode = "signup" }: AuthFormProps) {
         {/* Bottom Reassurance & Switch Link */}
         <div className="flex flex-col items-center text-center mt-6 gap-2">
           <div className="flex items-center gap-1.5 text-on-surface-variant">
-            <MaterialIcon name="verified_user" className="text-base text-primary-container"
+            <MaterialIcon
+              name="verified_user"
+              className="text-base text-primary-container"
               style={{ fontVariationSettings: "'FILL' 1" }}
-             />
+            />
             <p className="text-[11px] leading-3.5 font-medium">
               No spam, no streaks, no guilt. Your data stays private.
             </p>
@@ -303,7 +598,7 @@ export function AuthForm({ initialMode = "signup" }: AuthFormProps) {
               {isSignup ? "Already have an account?" : "New to Barakah?"}
             </span>
             <button
-              onClick={() => setIsSignup((prev) => !prev)}
+              onClick={() => handleModeSwitch(!isSignup)}
               className="text-sm leading-5 font-semibold text-primary-container ml-1 hover:underline cursor-pointer"
               type="button"
             >

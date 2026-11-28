@@ -3,7 +3,16 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { MaterialIcon } from "@/components/common/MaterialIcon";
+import { CardSkeletonGrid } from "@/components/common/UIStates";
+import {
+  apiRequest,
+  getCookieAccessToken,
+  getCookieAuthUser,
+  saveAuthSession,
+  type AuthUser,
+} from "@/lib/apiClient";
 
 interface OnboardingTopicCard {
   id: string;
@@ -98,14 +107,63 @@ export function InterestSelector() {
     "character",
   ]);
 
+  // Fetch topics from Django via TanStack Query + Axios, with instant local fallback
+  const topicsQuery = useQuery({
+    queryKey: ["onboarding-topics"],
+    queryFn: async () => {
+      const res = await apiRequest<{ topics: OnboardingTopicCard[] }>(
+        "/auth/topics",
+        { method: "GET" },
+      );
+      return res.topics.length > 0 ? res.topics : ONBOARDING_TOPICS;
+    },
+    initialData: ONBOARDING_TOPICS,
+  });
+
+  const saveTopicsMutation = useMutation({
+    mutationFn: async (topicSlugs: string[]) =>
+      apiRequest<{
+        status: string;
+        next_step: string;
+        user?: AuthUser | null;
+      }>("/auth/onboarding-topics", {
+        method: "PUT",
+        data: { topic_slugs: topicSlugs },
+      }),
+    onSuccess: (res) => {
+      const token = getCookieAccessToken() || "session-active";
+      const existingUser = getCookieAuthUser();
+      if (res.user) {
+        saveAuthSession(token, res.user);
+      } else if (existingUser) {
+        saveAuthSession(token, {
+          ...existingUser,
+          onboarding_completed: true,
+          selected_topic_slugs: selectedIds,
+        });
+      }
+    },
+    onSettled: () => {
+      router.push("/feed");
+    },
+  });
+
   const toggleTopic = (id: string) => {
     setSelectedIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
     );
   };
 
   const count = selectedIds.length;
   const isMinReached = count >= 3;
+  const isSaving = saveTopicsMutation.isPending;
+
+  const handleContinue = () => {
+    if (!isMinReached || isSaving) return;
+    saveTopicsMutation.mutate(selectedIds);
+  };
+
+  const topicsList = topicsQuery.data ?? ONBOARDING_TOPICS;
 
   return (
     <main className="flex-1 flex flex-col relative w-full min-h-screen bg-surface text-on-surface">
@@ -169,7 +227,10 @@ export function InterestSelector() {
         {/* Title & Intent Section */}
         <section className="mt-2 mb-4 relative z-10">
           <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container-low text-primary-dark mb-2.5">
-            <MaterialIcon name="auto_awesome" className="text-[15px] text-secondary" />
+            <MaterialIcon
+              name="auto_awesome"
+              className="text-[15px] text-secondary"
+            />
             <span className="text-[11px] leading-3.5 font-medium tracking-wide">
               Intentional Daily Learning
             </span>
@@ -190,9 +251,11 @@ export function InterestSelector() {
                 : "bg-surface-container"
             }`}
           >
-            <MaterialIcon name="check_circle" className="text-lg text-secondary"
+            <MaterialIcon
+              name="check_circle"
+              className="text-lg text-secondary"
               style={{ fontVariationSettings: "'FILL' 1" }}
-             />
+            />
             <span className="text-xs leading-4 font-semibold text-primary-dark">
               {isMinReached
                 ? `Selected: ${count} topics • Minimum 3 reached`
@@ -202,66 +265,77 @@ export function InterestSelector() {
         </section>
 
         {/* Topics Grid (Selectable Curated Cards) */}
-        <div className="grid grid-cols-2 gap-2.5 my-2 pb-36 relative z-10">
-          {ONBOARDING_TOPICS.map((topic) => {
-            const isSelected = selectedIds.includes(topic.id);
-            return (
-              <div
-                key={topic.id}
-                role="checkbox"
-                aria-checked={isSelected}
-                tabIndex={0}
-                onClick={() => toggleTopic(topic.id)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    toggleTopic(topic.id);
-                  }
-                }}
-                className={`cursor-pointer relative p-3.5 rounded-xl transition-all duration-200 active:scale-[0.98] flex flex-col justify-between h-26.5 shadow-2xs ${
-                  isSelected
-                    ? "bg-surface-container-high ring-1 ring-primary-dark"
-                    : "bg-surface-container-lowest hover:bg-surface-container-low"
-                }`}
-              >
-                <div className="flex items-start justify-between">
-                  <div
-                    className={`w-8 h-8 rounded-lg flex items-center justify-center shadow-2xs ${
-                      isSelected
-                        ? "bg-surface-container-lowest text-primary-dark"
-                        : "bg-surface-container text-on-surface-variant"
-                    }`}
-                  >
-                    <MaterialIcon name={topic.icon} className="text-xl"
-                      style={{
-                        fontVariationSettings: topic.filledIcon
-                          ? "'FILL' 1"
-                          : "'FILL' 0",
-                      }}
-                     />
-                  </div>
-                  {isSelected && (
-                    <div className="flex items-center justify-center w-5 h-5 rounded-full bg-primary-dark text-on-primary overflow-hidden">
-                      <MaterialIcon name="check" className="text-xs leading-none" />
+        {topicsQuery.isLoading ? (
+          <div className="my-2 pb-36">
+            <CardSkeletonGrid count={6} columns={2} aspect="compact" />
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 gap-2.5 my-2 pb-36 relative z-10">
+            {topicsList.map((topic) => {
+              const isSelected = selectedIds.includes(topic.id);
+              return (
+                <div
+                  key={topic.id}
+                  role="checkbox"
+                  aria-checked={isSelected}
+                  tabIndex={0}
+                  onClick={() => toggleTopic(topic.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      toggleTopic(topic.id);
+                    }
+                  }}
+                  className={`cursor-pointer relative p-3.5 rounded-xl transition-all duration-200 active:scale-[0.98] flex flex-col justify-between h-26.5 shadow-2xs ${
+                    isSelected
+                      ? "bg-surface-container-high ring-1 ring-primary-dark"
+                      : "bg-surface-container-lowest hover:bg-surface-container-low"
+                  }`}
+                >
+                  <div className="flex items-start justify-between">
+                    <div
+                      className={`w-8 h-8 rounded-lg flex items-center justify-center shadow-2xs ${
+                        isSelected
+                          ? "bg-surface-container-lowest text-primary-dark"
+                          : "bg-surface-container text-on-surface-variant"
+                      }`}
+                    >
+                      <MaterialIcon
+                        name={topic.icon}
+                        className="text-xl"
+                        style={{
+                          fontVariationSettings: topic.filledIcon
+                            ? "'FILL' 1"
+                            : "'FILL' 0",
+                        }}
+                      />
                     </div>
-                  )}
-                </div>
-                <div>
-                  <div
-                    className={`text-lg leading-5.5 font-semibold tracking-tight ${
-                      isSelected ? "text-primary-dark" : "text-on-surface"
-                    }`}
-                  >
-                    {topic.title}
+                    {isSelected && (
+                      <div className="flex items-center justify-center w-5 h-5 rounded-full bg-primary-dark text-on-primary overflow-hidden">
+                        <MaterialIcon
+                          name="check"
+                          className="text-xs leading-none"
+                        />
+                      </div>
+                    )}
                   </div>
-                  <div className="text-[11px] leading-3.5 text-on-surface-variant mt-0.5">
-                    {topic.clipsLabel}
+                  <div>
+                    <div
+                      className={`text-lg leading-5.5 font-semibold tracking-tight ${
+                        isSelected ? "text-primary-dark" : "text-on-surface"
+                      }`}
+                    >
+                      {topic.title}
+                    </div>
+                    <div className="text-[11px] leading-3.5 text-on-surface-variant mt-0.5">
+                      {topic.clipsLabel}
+                    </div>
                   </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        )}
 
         {/* Sticky Bottom Floating Action Dock */}
         <aside className="fixed bottom-0 left-0 right-0 max-w-107.5 mx-auto px-4 pb-6 pt-3 bg-linear-to-t from-surface via-surface/95 to-transparent z-30 pointer-events-none">
@@ -277,14 +351,21 @@ export function InterestSelector() {
             {/* Primary Action CTA */}
             <button
               type="button"
-              disabled={!isMinReached}
-              onClick={() => router.push("/feed")}
+              disabled={!isMinReached || isSaving}
+              onClick={handleContinue}
               className={`w-full flex items-center justify-center gap-2 py-3.5 px-6 rounded-full bg-primary-dark text-on-primary text-sm leading-5 font-semibold shadow-lg active:scale-[0.98] transition-all hover:bg-primary-container cursor-pointer ${
-                !isMinReached ? "opacity-50 pointer-events-none" : ""
+                !isMinReached || isSaving
+                  ? "opacity-50 pointer-events-none"
+                  : ""
               }`}
             >
-              <span>Continue to Feed</span>
-              <MaterialIcon name="arrow_forward" className="text-lg" />
+              <span>
+                {isSaving ? "Saving Preferences..." : "Continue to Feed"}
+              </span>
+              <MaterialIcon
+                name={isSaving ? "progress_activity" : "arrow_forward"}
+                className={`text-lg ${isSaving ? "animate-spin" : ""}`}
+              />
             </button>
 
             {/* Sanctuary Feed Boundary Clarification */}

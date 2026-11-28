@@ -2,9 +2,11 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { containsProfanity } from "@/lib/profanityFilter";
 import { resolveCreatorSlug } from "@/components/profile";
 import { MaterialIcon } from "@/components/common/MaterialIcon";
+import { isUserAuthenticated } from "@/lib/apiClient";
 
 interface CommentData {
   id: string;
@@ -57,12 +59,22 @@ interface CommentsSheetProps {
 }
 
 export function CommentsSheet({ onClose }: CommentsSheetProps) {
+  const router = useRouter();
   const [comments, setComments] = useState<CommentData[]>(INITIAL_COMMENTS);
   const [inputText, setInputText] = useState("");
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
 
+  const requireAuthOrRedirect = (): boolean => {
+    if (!isUserAuthenticated()) {
+      router.push("/auth?mode=login&next=/feed");
+      return false;
+    }
+    return true;
+  };
+
   const toggleLike = (id: string) => {
+    if (!requireAuthOrRedirect()) return;
     setComments((prev) =>
       prev.map((c) =>
         c.id === id
@@ -77,6 +89,7 @@ export function CommentsSheet({ onClose }: CommentsSheetProps) {
   };
 
   const handleReport = (id: string) => {
+    if (!requireAuthOrRedirect()) return;
     setOpenMenuId(null);
     setStatusMessage("Report received. Our moderation team will review.");
     setTimeout(() => setStatusMessage(null), 3000);
@@ -84,6 +97,7 @@ export function CommentsSheet({ onClose }: CommentsSheetProps) {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!requireAuthOrRedirect()) return;
     const trimmed = inputText.trim();
     if (!trimmed) return;
     if (containsProfanity(trimmed)) {

@@ -1,0 +1,225 @@
+/**
+ * Barakah Frontend -> Django Backend Axios Client & Cookie-Only Auth Session Manager.
+ *
+ * Route & Payload Architecture:
+ * - In the browser, requests use `/api/v1/...` (proxied cleanly via `next.config.ts` to Django `http://127.0.0.1:8000/api/v1/...`),
+ *   so every request appears clearly in Chrome DevTools Network tab under Fetch/XHR as `/api/v1/auth/signup`,
+ *   `/api/v1/auth/login`, etc., with a human-readable JSON Payload and JSON Response Preview.
+ * - Tokens and session data are stored strictly inside First-Party Cookies (never `localStorage`).
+ */
+import axios, { AxiosError, type AxiosRequestConfig } from "axios";
+
+export const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api/v1";
+
+/**
+ * NOTE: `barakah_http_token` is the backend's HttpOnly cookie.
+ * `barakah_client_token` is the client-readable cookie so `document.cookie` never collides with HttpOnly!
+ */
+const ACCESS_TOKEN_COOKIE = "barakah_client_token";
+const LEGACY_HTTPONLY_COLLISION_COOKIE = "barakah_access_token";
+const USER_META_COOKIE = "barakah_user_meta";
+const GUEST_MODE_COOKIE = "barakah_guest_mode";
+const COOKIE_MAX_AGE_SECONDS = 14 * 24 * 60 * 60; // 14 days
+
+export interface AuthUser {
+  id: string;
+  username: string;
+  full_name: string;
+  email: string;
+  country_code: string;
+  role?: "USER" | "SCHOLAR" | "MODERATOR";
+  is_email_verified?: boolean;
+  onboarding_completed: boolean;
+  selected_topic_slugs: string[];
+  daily_watch_limit: number;
+}
+
+export interface AuthResponse {
+  status: string;
+  next_step: string;
+  access_token: string;
+  verification_code_preview?: string | null;
+  user: AuthUser;
+}
+
+export interface BackendErrorResponse {
+  status?: "error";
+  code?: string;
+  message?: string;
+  detail?: string;
+  field_errors?: Record<string, string>;
+}
+
+/**
+ * Custom Error class preserving the backend's structured `code`, `statusCode`, and `fieldErrors`
+ * so forms can highlight the exact input field that caused an error.
+ */
+export class ApiClientError extends Error {
+  statusCode: number;
+  code: string;
+  fieldErrors: Record<string, string>;
+
+  constructor(
+    message: string,
+    statusCode = 400,
+    code = "API_ERROR",
+    fieldErrors: Record<string, string> = {}
+  ) {
+    super(message);
+    this.name = "ApiClientError";
+    this.statusCode = statusCode;
+    this.code = code;
+    this.fieldErrors = fieldErrors;
+  }
+}
+
+function setBrowserCookie(
+  name: string,
+  value: string,
+  maxAgeSeconds: number
+): void {
+  if (typeof document === "undefined") return;
+  const isSecure =
+    typeof window !== "undefined" && window.location.protocol === "https:";
+  const secureFlag = isSecure ? "; Secure" : "";
+  document.cookie = `${name}=${encodeURIComponent(
+    value
+  )}; Path=/; Max-Age=${maxAgeSeconds}; SameSite=Lax${secureFlag}`;
+}
+
+function getBrowserCookie(name: string): string | null {
+  if (typeof document === "undefined") return null;
+  const cookies = document.cookie ? document.cookie.split("; ") : [];
+  const prefix = `${name}=`;
+  for (const cookie of cookies) {
+    if (cookie.startsWith(prefix)) {
+      return decodeURIComponent(cookie.slice(prefix.length));
+    }
+  }
+  return null;
+}
+
+function removeBrowserCookie(name: string): void {
+  if (typeof document === "undefined") return;
+  document.cookie = `${name}=; Path=/; Max-Age=0; SameSite=Lax`;
+}
+
+export function saveAuthSession(token: string, user: AuthUser): void {
+  removeBrowserCookie(GUEST_MODE_COOKIE);
+  removeBrowserCookie(LEGACY_HTTPONLY_COLLISION_COOKIE);
+  if (token) {
+    setBrowserCookie(ACCESS_TOKEN_COOKIE, token, COOKIE_MAX_AGE_SECONDS);
+  }
+  setBrowserCookie(
+    USER_META_COOKIE,
+    JSON.stringify(user),
+    COOKIE_MAX_AGE_SECONDS
+  );
+}
+
+export function enableGuestSession(): void {
+  setBrowserCookie(GUEST_MODE_COOKIE, "true", 24 * 60 * 60);
+}
+
+export function isGuestSessionActive(): boolean {
+  return getBrowserCookie(GUEST_MODE_COOKIE) === "true";
+}
+
+export function getCookieAccessToken(): string | null {
+  return getBrowserCookie(ACCESS_TOKEN_COOKIE);
+}
+
+export function isUserAuthenticated(): boolean {
+  return Boolean(
+    getBrowserCookie(ACCESS_TOKEN_COOKIE) || getBrowserCookie(USER_META_COOKIE)
+  );
+}
+
+export function getCookieAuthUser(): AuthUser | null {
+  const raw = getBrowserCookie(USER_META_COOKIE);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as AuthUser;
+  } catch {
+    return null;
+  }
+}
+
+export function clearAuthSession(): void {
+  removeBrowserCookie(ACCESS_TOKEN_COOKIE);
+  removeBrowserCookie(LEGACY_HTTPONLY_COLLISION_COOKIE);
+  removeBrowserCookie(USER_META_COOKIE);
+  removeBrowserCookie(GUEST_MODE_COOKIE);
+}
+
+export const apiClient = axios.create({
+  baseURL: API_BASE_URL,
+  withCredentials: true,
+  timeout: 15000,
+  headers: {
+    "Content-Type": "application/json",
+    Accept: "application/json",
+  },
+});
+
+apiClient.interceptors.request.use((config) => {
+  const token = getCookieAccessToken();
+  if (token && config.headers && !config.headers.Authorization) {
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
+
+/**
+ * Converts any Axios error into a structured `ApiClientError` with `message`, `code`, and `fieldErrors`.
+ */
+export function parseApiError(error: unknown): ApiClientError {
+  if (error instanceof ApiClientError) {
+    return error;
+  }
+  if (axios.isAxiosError(error)) {
+    const axiosErr = error as AxiosError<BackendErrorResponse>;
+    if (!axiosErr.response) {
+      return new ApiClientError(
+        "Unable to reach the Barakah server. Please make sure the Django backend is running on port 8000.",
+        0,
+        "NETWORK_ERROR"
+      );
+    }
+    const status = axiosErr.response.status;
+    const data = axiosErr.response.data;
+    const message =
+      (typeof data?.message === "string" && data.message) ||
+      (typeof data?.detail === "string" && data.detail) ||
+      `Request failed with status ${status}.`;
+    const code = data?.code || `HTTP_${status}`;
+    const fieldErrors =
+      data?.field_errors && typeof data.field_errors === "object"
+        ? data.field_errors
+        : {};
+
+    return new ApiClientError(message, status, code, fieldErrors);
+  }
+  if (error instanceof Error) {
+    return new ApiClientError(error.message);
+  }
+  return new ApiClientError(
+    "An unexpected error occurred. Please try again."
+  );
+}
+
+export async function apiRequest<T>(
+  endpoint: string,
+  config: AxiosRequestConfig = {}
+): Promise<T> {
+  try {
+    const response = await apiClient.request<T>({
+      url: endpoint,
+      ...config,
+    });
+    return response.data;
+  } catch (error) {
+    throw parseApiError(error);
+  }
+}

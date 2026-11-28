@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { BottomNav } from "@/components/layout/BottomNav";
 import { MaterialIcon } from "@/components/common/MaterialIcon";
+import { EmptyState } from "@/components/common/UIStates";
 
 interface CollectionCarouselCard {
   id: string;
@@ -523,8 +524,22 @@ export function SavedView() {
             </div>
 
             {/* Edge-to-edge Instagram 3-column media grid */}
-            <div className="grid grid-cols-3 gap-0.5 bg-surface-variant/30">
-              {filteredReels.map((item) => (
+            {filteredReels.length === 0 ? (
+              <div className="px-4 py-2">
+                <EmptyState
+                  icon="bookmark"
+                  title="No saved clips match your search"
+                  description="Clear your search query or explore the Home Feed to bookmark beneficial reminders."
+                  actionLabel="Clear Search"
+                  onAction={() => {
+                    setSearchQuery("");
+                    setActiveFilter("all");
+                  }}
+                />
+              </div>
+            ) : (
+              <div className="grid grid-cols-3 gap-0.5 bg-surface-variant/30">
+                {filteredReels.map((item) => (
                 <Link
                   href="/feed"
                   key={item.id}
@@ -550,7 +565,8 @@ export function SavedView() {
                   </div>
                 </Link>
               ))}
-            </div>
+              </div>
+            )}
           </div>
         </div>
       </main>

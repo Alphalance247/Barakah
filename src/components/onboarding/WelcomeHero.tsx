@@ -1,5 +1,8 @@
+"use client";
+
 import Image from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   MdVerified,
   MdHourglassTop,
@@ -7,8 +10,10 @@ import {
   MdOutlineMail,
   MdArrowForward,
 } from "react-icons/md";
+import { enableGuestSession } from "@/lib/apiClient";
 
 export function WelcomeHero() {
+  const router = useRouter();
   return (
     <main className="flex-1 flex flex-col relative w-full min-h-screen bg-surface text-on-surface selection:bg-primary-fixed selection:text-on-primary-fixed">
       <div className="flex flex-col w-full max-w-107.5 mx-auto relative overflow-hidden px-5 pb-10">
@@ -202,9 +207,13 @@ export function WelcomeHero() {
           </div>
 
           {/* Quiet Guest Access Link */}
-          <Link
-            href="/feed"
-            className="mt-4 py-1.5 px-3 text-on-surface-variant hover:text-on-surface transition-colors flex items-center gap-1 group"
+          <button
+            type="button"
+            onClick={() => {
+              enableGuestSession();
+              router.push("/feed");
+            }}
+            className="mt-4 py-1.5 px-3 text-on-surface-variant hover:text-on-surface transition-colors flex items-center gap-1 group cursor-pointer"
           >
             <span className="text-xs leading-4 font-medium">
               Explore sanctuary as guest
@@ -213,7 +222,7 @@ export function WelcomeHero() {
               size={15}
               className="group-hover:translate-x-0.5 transition-transform"
             />
-          </Link>
+          </button>
 
           {/* Legal Compliance Footnote */}
           <p className="mt-8 text-[11px] leading-3.5 tracking-[0.02em] font-medium text-outline max-w-xs">
