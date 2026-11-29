@@ -1,8 +1,4 @@
-import { PublicProfileView, PUBLIC_CREATORS } from "@/components/profile";
-
-export function generateStaticParams() {
-  return Object.keys(PUBLIC_CREATORS).map((username) => ({ username }));
-}
+import { PublicProfileView } from "@/components/profile";
 
 interface CreatorProfilePageProps {
   params: Promise<{ username: string }>;

@@ -13,9 +13,10 @@ export function QueryProvider({ children }: QueryProviderProps) {
       new QueryClient({
         defaultOptions: {
           queries: {
-            staleTime: 60 * 1000,
+            staleTime: 0,
+            refetchOnMount: "always",
+            refetchOnWindowFocus: true,
             retry: 1,
-            refetchOnWindowFocus: false,
           },
           mutations: {
             retry: 0,

@@ -29,6 +29,11 @@ export interface AuthUser {
   email: string;
   country_code: string;
   role?: "USER" | "SCHOLAR" | "MODERATOR";
+  avatar_url?: string;
+  bio?: string;
+  badge_title?: string;
+  specialty?: string;
+  institution?: string;
   is_email_verified?: boolean;
   onboarding_completed: boolean;
   selected_topic_slugs: string[];
@@ -143,6 +148,24 @@ export function getCookieAuthUser(): AuthUser | null {
     return JSON.parse(raw) as AuthUser;
   } catch {
     return null;
+  }
+}
+
+export function updateCookieAuthUser(patch: Partial<AuthUser>): void {
+  const current = getCookieAuthUser();
+  if (!current) return;
+  const next: AuthUser = { ...current, ...patch };
+  // Never store huge base64 data URLs inside the 4KB browser cookie; keep HTTP URLs in cookie and full avatar in React Query cache
+  if (next.avatar_url && next.avatar_url.startsWith("data:")) {
+    delete next.avatar_url;
+  }
+  setBrowserCookie(
+    USER_META_COOKIE,
+    JSON.stringify(next),
+    COOKIE_MAX_AGE_SECONDS
+  );
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("barakah-profile-updated"));
   }
 }
 

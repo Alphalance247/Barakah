@@ -268,3 +268,14 @@ h1, h2, h3, h4, h5, h6 {
   font-family: var(--font-arabic);
   line-height: 1.85;
 }
+
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background-color: rgba(12, 21, 18, 0.62);
+  backdrop-filter: blur(4px);
+}

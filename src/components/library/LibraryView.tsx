@@ -12,6 +12,7 @@ import {
   ErrorState,
 } from "@/components/common/UIStates";
 import { apiRequest, isUserAuthenticated } from "@/lib/apiClient";
+import { resolveCdnMediaUrl } from "@/lib/cdnUrl";
 
 export interface LibraryPopularClip {
   id: string;
@@ -70,33 +71,18 @@ export interface LibraryApiResponse {
 export type LibraryFilterId =
   | "all"
   | "clips"
-  | "under_60s"
   | "duas"
   | "quran"
   | "prayer"
-  | "akhlaq"
-  | "seerah"
-  | "tazkiyah";
+  | "akhlaq";
 
-export type LibrarySortId = "recent" | "popular" | "most_saved" | "shortest";
-
-const FILTER_CHIPS: { id: LibraryFilterId; label: string; icon?: string }[] = [
+const FILTER_CHIPS: { id: LibraryFilterId; label: string }[] = [
   { id: "all", label: "All" },
-  { id: "clips", label: "Short Clips", icon: "electric_bolt" },
-  { id: "under_60s", label: "Under 1 Min", icon: "schedule" },
+  { id: "clips", label: "Short Clips" },
   { id: "duas", label: "Duas" },
   { id: "quran", label: "Quran & Tafsir" },
   { id: "prayer", label: "Prayer (Salah)" },
   { id: "akhlaq", label: "Character (Akhlaq)" },
-  { id: "seerah", label: "Seerah" },
-  { id: "tazkiyah", label: "Tazkiyah (Soul)" },
-];
-
-const SORT_OPTIONS: { id: LibrarySortId; label: string; icon: string }[] = [
-  { id: "recent", label: "Most Recent", icon: "schedule" },
-  { id: "popular", label: "Most Popular", icon: "visibility" },
-  { id: "most_saved", label: "Most Saved", icon: "bookmark" },
-  { id: "shortest", label: "Shortest First", icon: "electric_bolt" },
 ];
 
 export function LibraryView() {
@@ -105,7 +91,6 @@ export function LibraryView() {
 
   const [searchQuery, setSearchQuery] = useState("");
   const [activeFilter, setActiveFilter] = useState<LibraryFilterId>("all");
-  const [sortBy, setSortBy] = useState<LibrarySortId>("recent");
   const [isAdhkarDrawerPlaying, setIsAdhkarDrawerPlaying] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
@@ -116,14 +101,13 @@ export function LibraryView() {
 
   // Live TanStack Query + Axios fetch against Django `/api/v1/library`
   const libraryQuery = useQuery({
-    queryKey: ["library-catalog", searchQuery.trim(), activeFilter, sortBy],
+    queryKey: ["library-catalog", searchQuery.trim(), activeFilter],
     queryFn: async () =>
       apiRequest<LibraryApiResponse>("/library", {
         method: "GET",
         params: {
           q: searchQuery.trim(),
           topic: activeFilter,
-          sort_by: sortBy,
         },
       }),
   });
@@ -144,6 +128,9 @@ export function LibraryView() {
         res.is_saved ? "Saved to your Library bookmarks" : "Removed from Saved"
       );
       queryClient.invalidateQueries({ queryKey: ["library-catalog"] });
+      queryClient.invalidateQueries({ queryKey: ["library-popular"] });
+      queryClient.invalidateQueries({ queryKey: ["saved"] });
+      queryClient.invalidateQueries({ queryKey: ["my-profile"] });
     },
   });
 
@@ -219,69 +206,26 @@ export function LibraryView() {
         </div>
       </section>
 
-      {/* Interactive Filter Tabs / Quick Chips (Short Clips, Under 1 Min, Topics) */}
+      {/* Interactive Filter Tabs / Quick Chips */}
       <section className="mt-4">
-        <div className="flex items-center gap-1.5 px-4 overflow-x-auto no-scrollbar py-1">
+        <div className="flex items-center gap-1 px-4 overflow-x-auto no-scrollbar py-1">
           {FILTER_CHIPS.map((chip) => {
             const isActive = activeFilter === chip.id;
             return (
               <button
                 key={chip.id}
                 onClick={() => setActiveFilter(chip.id)}
-                className={`shrink-0 px-3.5 h-8 rounded-full text-xs leading-4 flex items-center justify-center gap-1 transition-all cursor-pointer ${
+                className={`shrink-0 px-4 h-8 rounded-full text-xs leading-4 flex items-center justify-center transition-all cursor-pointer ${
                   isActive
-                    ? "bg-primary-dark text-on-primary font-semibold shadow-2xs"
+                    ? "bg-surface-container-high text-primary-dark font-semibold shadow-2xs"
                     : "bg-surface-container-lowest text-on-surface-variant hover:bg-surface-container font-medium"
                 }`}
                 type="button"
               >
-                {chip.icon && (
-                  <MaterialIcon
-                    name={chip.icon}
-                    filled={isActive}
-                    className="text-[13px]"
-                  />
-                )}
-                <span>{chip.label}</span>
+                {chip.label}
               </button>
             );
           })}
-        </div>
-      </section>
-
-      {/* Sort Order Bar (Sort by Most Recent, Most Popular, Most Saved, Shortest First) */}
-      <section className="px-4 mt-2.5">
-        <div className="flex items-center justify-between gap-2 bg-surface-container-low/80 rounded-xl px-3 py-2 border border-surface-container-high/50">
-          <div className="flex items-center gap-1.5 text-on-surface-variant shrink-0">
-            <MaterialIcon name="tune" className="text-sm text-primary-dark" />
-            <span className="text-[11px] leading-3.5 font-semibold">
-              Sort by:
-            </span>
-          </div>
-          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
-            {SORT_OPTIONS.map((opt) => {
-              const isSelected = sortBy === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setSortBy(opt.id)}
-                  className={`px-2.5 py-1 rounded-full text-[11px] leading-3.5 flex items-center gap-1 shrink-0 transition-all cursor-pointer ${
-                    isSelected
-                      ? "bg-surface-container-lowest text-primary-dark font-bold shadow-2xs"
-                      : "text-on-surface-variant hover:text-primary-dark font-medium"
-                  }`}
-                >
-                  <MaterialIcon
-                    name={opt.icon}
-                    filled={isSelected}
-                    className="text-xs"
-                  />
-                  <span>{opt.label}</span>
-                </button>
-              );
-            })}
-          </div>
         </div>
       </section>
 
@@ -311,7 +255,7 @@ export function LibraryView() {
           </div>
           <Link
             className="text-[11px] leading-3.5 text-primary-dark font-semibold flex items-center gap-0.5 hover:underline"
-            href="/feed"
+            href="/library/popular"
           >
             See all
             <MaterialIcon name="arrow_forward" className="text-base" />
@@ -340,14 +284,37 @@ export function LibraryView() {
                   className="snap-start shrink-0 w-52.5 bg-surface-container-lowest rounded-lg p-2.5 shadow-[0_4px_20px_-2px_rgba(27,42,38,0.04)] flex flex-col"
                 >
                   <Link
-                    href="/feed"
-                    className="relative w-full h-67.5 rounded-lg overflow-hidden bg-surface-container block group"
+                    href={`/library/watch?clip=${clip.id}&source=popular_row${
+                      activeFilter !== "all" ? `&topic=${activeFilter}` : ""
+                    }${
+                      searchQuery.trim()
+                        ? `&q=${encodeURIComponent(searchQuery.trim())}`
+                        : ""
+                    }`}
+                    className="relative w-full h-67.5 rounded-lg overflow-hidden bg-black block group"
                   >
-                    <img
-                      alt={clip.title}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                      src={clip.image_url}
-                    />
+                    {clip.video_url ? (
+                      <video
+                        src={resolveCdnMediaUrl(clip.video_url)}
+                        preload="metadata"
+                        muted
+                        playsInline
+                        onMouseEnter={(e) => {
+                          e.currentTarget.play().catch(() => {});
+                        }}
+                        onMouseLeave={(e) => {
+                          e.currentTarget.pause();
+                          e.currentTarget.currentTime = 0;
+                        }}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      />
+                    ) : (
+                      <img
+                        alt={clip.title}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        src={clip.image_url}
+                      />
+                    )}
                     <div className="absolute inset-0 bg-linear-to-t from-primary-dark/90 via-primary-dark/20 to-transparent" />
                     {/* Views badge top-left */}
                     <div className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-full bg-black/45 backdrop-blur-xs text-white text-[10px] font-medium flex items-center gap-1">
@@ -427,15 +394,10 @@ export function LibraryView() {
         <div className="px-4 flex items-center justify-between mb-2">
           <div className="flex items-center gap-2">
             <span className="text-lg leading-6 text-on-surface font-semibold">
-              {activeFilter === "clips"
-                ? "Short Clips (≤ 90s)"
-                : activeFilter === "under_60s"
-                  ? "Quick Reminders (< 1m)"
-                  : "Explore Clips"}
+              Explore Clips
             </span>
             <span className="text-[11px] leading-3.5 text-on-surface-variant">
-              {exploreClips.length} verified{" "}
-              {exploreClips.length === 1 ? "clip" : "clips"}
+              Mindful discovery
             </span>
           </div>
           <div className="flex items-center gap-1 text-primary-dark text-[11px] leading-3.5 font-medium">
@@ -453,12 +415,11 @@ export function LibraryView() {
             <EmptyState
               icon="search"
               title="No matching reflections found"
-              description="Try searching for another scholar, Surah, or topic, or reset your active filters and sort order."
+              description="Try searching for another scholar, Surah, or topic, or reset your active filters."
               actionLabel="Reset Filters"
               onAction={() => {
                 setSearchQuery("");
                 setActiveFilter("all");
-                setSortBy("recent");
               }}
             />
           </div>
@@ -467,17 +428,40 @@ export function LibraryView() {
             {exploreClips.map((reel) => (
               <div
                 key={reel.id}
-                className="group relative aspect-9/16 rounded-md overflow-hidden bg-surface-container"
+                className="group relative aspect-9/16 rounded-md overflow-hidden bg-black"
               >
                 <Link
-                  href="/feed"
+                  href={`/library/watch?clip=${reel.id}&source=explore${
+                    activeFilter !== "all" ? `&topic=${activeFilter}` : ""
+                  }${
+                    searchQuery.trim()
+                      ? `&q=${encodeURIComponent(searchQuery.trim())}`
+                      : ""
+                  }`}
                   className="block w-full h-full active:scale-[0.98] transition-transform"
                 >
-                  <img
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                    alt={reel.alt}
-                    src={reel.image_url}
-                  />
+                  {reel.video_url ? (
+                    <video
+                      src={resolveCdnMediaUrl(reel.video_url)}
+                      preload="metadata"
+                      muted
+                      playsInline
+                      onMouseEnter={(e) => {
+                        e.currentTarget.play().catch(() => {});
+                      }}
+                      onMouseLeave={(e) => {
+                        e.currentTarget.pause();
+                        e.currentTarget.currentTime = 0;
+                      }}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    />
+                  ) : (
+                    <img
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      alt={reel.alt}
+                      src={reel.image_url}
+                    />
+                  )}
                   <div className="absolute inset-0 bg-linear-to-t from-primary-dark/85 via-transparent to-black/25" />
                   <div className="absolute top-2 right-2 text-on-primary flex items-center gap-0.5 text-[10px] font-semibold bg-primary-dark/60 backdrop-blur-xs px-1.5 py-0.5 rounded-full">
                     <MaterialIcon name="play_arrow" className="text-[11px]" />

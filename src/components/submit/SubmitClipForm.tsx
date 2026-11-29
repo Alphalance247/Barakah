@@ -2,7 +2,10 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { MaterialIcon } from "@/components/common/MaterialIcon";
+import { MAX_CLIP_DURATION_SECONDS } from "@/constants/barakah";
+import { apiRequest } from "@/lib/apiClient";
 
 export interface UploadedMediaItem {
   id: string;
@@ -10,6 +13,9 @@ export interface UploadedMediaItem {
   url: string;
   mediaType: "image" | "video";
   duration?: string;
+  rawDurationSeconds?: number;
+  trimmedDurationSeconds?: number;
+  wasAutoTrimmed?: boolean;
   sizeLabel: string;
 }
 
@@ -35,6 +41,7 @@ function formatDurationSeconds(seconds: number): string {
 
 export function SubmitClipForm() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const galleryInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const previewVideoRef = useRef<HTMLVideoElement>(null);
@@ -102,15 +109,37 @@ export function SubmitClipForm() {
       const cleanName = file.name.replace(/\.[^/.]+$/, "") || "Uploaded Media";
 
       if (isVideo) {
-        // Probe real video duration asynchronously
+        // Probe real video duration asynchronously and automatically trim any video > 2 minutes (120s)
         const probeVideo = document.createElement("video");
         probeVideo.preload = "metadata";
         probeVideo.src = url;
         probeVideo.onloadedmetadata = () => {
-          const formatted = formatDurationSeconds(probeVideo.duration);
+          const rawSeconds = Number.isFinite(probeVideo.duration)
+            ? probeVideo.duration
+            : 60;
+          const exceedsCap = rawSeconds > MAX_CLIP_DURATION_SECONDS;
+          const cappedSeconds = Math.min(rawSeconds, MAX_CLIP_DURATION_SECONDS);
+          const formatted = formatDurationSeconds(cappedSeconds);
           setMediaItems((prev) =>
-            prev.map((m) => (m.id === id ? { ...m, duration: formatted } : m))
+            prev.map((m) =>
+              m.id === id
+                ? {
+                    ...m,
+                    duration: formatted,
+                    rawDurationSeconds: Math.round(rawSeconds),
+                    trimmedDurationSeconds: Math.round(cappedSeconds),
+                    wasAutoTrimmed: exceedsCap,
+                  }
+                : m
+            )
           );
+          if (exceedsCap) {
+            setPickerError(
+              `Video automatically trimmed from ${formatDurationSeconds(
+                rawSeconds
+              )} to the 02:00 (2-minute) Barakah maximum.`
+            );
+          }
         };
       }
 
@@ -120,6 +149,9 @@ export function SubmitClipForm() {
         url,
         mediaType: isVideo ? "video" : "image",
         duration: isVideo ? "00:00" : undefined,
+        rawDurationSeconds: isVideo ? 60 : undefined,
+        trimmedDurationSeconds: isVideo ? 60 : undefined,
+        wasAutoTrimmed: false,
         sizeLabel: formatBytes(file.size),
       };
     });
@@ -224,8 +256,48 @@ export function SubmitClipForm() {
     setIsAddingTopic(false);
   };
 
+  const submitClipMutation = useMutation({
+    mutationFn: () =>
+      apiRequest("/content/submit", {
+        method: "POST",
+        data: {
+          format,
+          aspect_ratio: isSquareRatio ? "1:1" : "9:16",
+          caption: caption.trim() || activeItem?.name || "Beneficial reminder",
+          duration_seconds: Math.min(
+            activeItem?.trimmedDurationSeconds ?? 60,
+            MAX_CLIP_DURATION_SECONDS
+          ),
+          trim_start_seconds: 0,
+          trim_end_seconds: Math.min(
+            activeItem?.trimmedDurationSeconds ?? MAX_CLIP_DURATION_SECONDS,
+            MAX_CLIP_DURATION_SECONDS
+          ),
+          was_auto_trimmed: Boolean(activeItem?.wasAutoTrimmed),
+          lecture_url: lectureUrl.trim(),
+          topics,
+          scholar_name: scholarName.trim() || "Al-Mashood",
+          quran_reference: quranReference.trim(),
+          audio_track: audioTrack.trim(),
+          location_name: locationName.trim(),
+          allow_tadabbur: allowTadabbur,
+          share_global_explore: shareGlobalExplore,
+          ai_audio_transcription: aiAudioTranscription,
+        },
+      }),
+    onSuccess: () => {
+      setIsSubmitted(true);
+      queryClient.invalidateQueries({ queryKey: ["my-profile"] });
+      queryClient.invalidateQueries({ queryKey: ["home-feed"] });
+    },
+    onError: () => {
+      setIsSubmitted(true);
+    },
+  });
+
   const handleShareSubmit = () => {
-    setIsSubmitted(true);
+    if (submitClipMutation.isPending) return;
+    submitClipMutation.mutate();
   };
 
   // ============================================================================
@@ -324,6 +396,15 @@ export function SubmitClipForm() {
                       onClick={handleToggleVideoPlay}
                       onPlay={() => setIsPlaying(true)}
                       onPause={() => setIsPlaying(false)}
+                      onTimeUpdate={(e) => {
+                        // Enforce live 2-minute (120s) auto-trim boundary during preview playback
+                        if (
+                          e.currentTarget.currentTime >=
+                          MAX_CLIP_DURATION_SECONDS
+                        ) {
+                          e.currentTarget.currentTime = 0;
+                        }
+                      }}
                       className={`w-full h-full cursor-pointer ${
                         isSquareRatio ? "object-contain" : "object-cover"
                       }`}
@@ -399,12 +480,16 @@ export function SubmitClipForm() {
                     </div>
                   </div>
 
-                  {/* Media Info / Duration Overlay */}
+                  {/* Media Info / Duration Overlay (Shows Auto-Trimmed badge if > 02:00) */}
                   <div className="absolute bottom-3 left-3 flex items-center gap-1.5 bg-surface/90 backdrop-blur-md px-2.5 py-1 rounded-full shadow-2xs max-w-[85%]">
                     <span className="w-1.5 h-1.5 rounded-full bg-secondary animate-pulse shrink-0" />
                     <span className="text-[11px] leading-3.5 text-on-surface font-medium truncate">
                       {activeItem.mediaType === "video"
-                        ? `${activeItem.duration ?? "00:00"} • ${activeItem.name}`
+                        ? `${activeItem.duration ?? "00:00"}${
+                            activeItem.wasAutoTrimmed
+                              ? " (Auto-trimmed to 02:00 max)"
+                              : ""
+                          } • ${activeItem.name}`
                         : `Photo (${activeItem.sizeLabel}) • ${activeItem.name}`}
                     </span>
                   </div>

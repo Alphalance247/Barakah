@@ -1,228 +1,298 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useRef, useEffect, useId } from "react";
 import Link from "next/link";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BottomNav } from "@/components/layout/BottomNav";
 import { MaterialIcon } from "@/components/common/MaterialIcon";
-import { EmptyState } from "@/components/common/UIStates";
+import { UserAvatarButton } from "@/components/common/UserAvatarButton";
+import {
+  CardSkeletonGrid,
+  EmptyState,
+  ErrorState,
+} from "@/components/common/UIStates";
+import { apiRequest } from "@/lib/apiClient";
+import { resolveCdnMediaUrl } from "@/lib/cdnUrl";
 
-interface CollectionCarouselCard {
+export interface SavedCollectionItem {
   id: string;
-  filterCategory: "collections" | "reminders" | "series" | "duas";
+  filter_category: "collections" | "reminders" | "series" | "duas" | string;
   title: string;
-  clipsCount: number;
-  topBadgeIcon: string;
-  topBadgeFilled?: boolean;
-  bottomText: string;
-  bottomIcon?: string;
-  bottomColorClass: string;
+  clips_count: number;
+  is_private: boolean;
+  reminder_enabled: boolean;
+  reminder_label: string;
+  top_badge_icon: string;
+  top_badge_filled?: boolean;
+  bottom_text: string;
+  bottom_icon?: string;
+  bottom_color_class: string;
   thumbnails: string[];
+  video_urls?: string[];
 }
 
-const INITIAL_COLLECTIONS: CollectionCarouselCard[] = [
-  {
-    id: "col-jannah",
-    filterCategory: "reminders",
-    title: "Jannah Reminders",
-    clipsCount: 14,
-    topBadgeIcon: "notifications",
-    topBadgeFilled: true,
-    bottomText: "Daily 8:00 PM",
-    bottomIcon: "alarm",
-    bottomColorClass: "text-secondary font-medium",
-    thumbnails: [
-      "https://lh3.googleusercontent.com/aida-public/AB6AXuDwTulnvrJi4D1BSlUNTUVZlPvnYzzy1sf80SqDMEdvJrPSluEATN-h0-Z6Q77L5-HYhFam8cRjg08g81yU5iRvJp4isQxWkT7khkZDcKg1JTnMFryJu_MWUJTzxk1730cKvBdfmIxSDEwfRsNBGDNiGqcGh436IxJwRYDZX5DBJ1zFl9xDYAHDJpRKcq_080wLnNE7r8sem0GE0txTcS6C3S1FIGtYbnPaWlN-zR4",
-      "https://lh3.googleusercontent.com/aida-public/AB6AXuDLvCl1QATpcpsLkEITcIkMM1-L7iN1X4YQuDaGKXF3xANEM6W3cyYF5HSp2kjBEZeWP8pb305lS1FckVjK2gtlezUz7cdq_hjQqv9XL7Ze1Dempxco1fT0MP0PzVrXFMc6LWvpJ0Iaw4kD0TCFKoZ6GocD0pgciRjy2HRjdM4V8XD5kiHxtF_c6GoPwFaFEToyFwlVeEGBkpRPEIMkfEpTPPwYogZ6wWPxQsgC3Y",
-      "https://lh3.googleusercontent.com/aida-public/AB6AXuC5TEYxkjG1FyVon2-tuKTo4VHT3QVsJ7QL8yVAUD5nmI4wkYnlzYqQviJhWp7u9pCQNCEMP16PuiCu_AFfR3s6RGJYs-_Wz1z0yLV6A8pG-FbWU4BbS_mk9yexRxM79H5iTnkTfMlK85wZQgx5b6IXMigb0v-vzWsjxyLeFyyfMFd14YCyTrbC0zZfy1GHDrt3h-fCtuLY5oEnNLM23SZvTUoyP_eMZNjNxeLFpbI",
-      "https://lh3.googleusercontent.com/aida-public/AB6AXuDnKoLm_pHLG7pgtPBptOyBfERghqINUimBdINXiPbAVaC-b4e_etrO5JKgHWJ0TS1T_9J1H5muCbQByz2q8CHnO-XUd-LVvWz3KLSWY8lofukJgMoDAzzEle8y4s39NQLe6DpAiRjbeTDxomsqK6WZgtnFPjwY8At2XdYqPQn6JeBXmQlUmatRlC8-QGj7sOmw9QWWHtdO0p3JgdmWn5mqDxlNO5DYCNzGyF59KWI",
-    ],
-  },
-  {
-    id: "col-quran",
-    filterCategory: "reminders",
-    title: "Quran Reflections",
-    clipsCount: 22,
-    topBadgeIcon: "alarm",
-    bottomText: "Updated 2d ago",
-    bottomColorClass: "text-on-surface-variant",
-    thumbnails: [
-      "https://lh3.googleusercontent.com/aida-public/AB6AXuDQoCSD35awrAMDhxCwyURgcbijtXzFe_cLDMUN94vFwF3f2u_RMTyLYLjbacbVTT_r6RXg6mD0qLfoCHlRLDhSRz_pMI-KySriK0b2FzWM6ZptYZDUfmIW1bMnX1GifwQDXW9ABo-Dsd42fopOR9acECROItWFe1jM5QvHprDvcwbZ5Og6dX1hQo2nB9hm3oqqwuHBKsoHFB86uGVQjcWWJo8KQjlD2NjO5ocdhZk",
-      "https://lh3.googleusercontent.com/aida-public/AB6AXuCG5ALxJSUySZDTUfBti4ZGmGeuGYJGF5fvkxzO_TLhdJ4mQn7WnUzM1uXUUoIandCjxUXAaLuTEq-j5Tx1VS930KgusKhuo955cSzxUYFlBxKs_Hh6kevRfDHF4P_RKbJzK7IyRUFhOsbZ3bZjPSeknssx7kwwLa8RFqUfNTQUsp4iZPwjZoLUA_lah1nlKw_HG1LZNvAgC_lawcy7qkxPTp9-MNndl_oU8UQqM3g",
-      "https://lh3.googleusercontent.com/aida-public/AB6AXuBWPQbOf5LZdVw8S9iAIQc6DP03GyagjcN_QzZWRY2GlfA9lKNYB7FYoyKLHUx8x1LwNyRdHdDcKZnBi5yyyE3P3soVJMW1xA8oAV8dpoM3sRl3D9sER_b5UGnohl0NgB6R7saKF94jNUBCR785FxYmj_MD7ih9dbTgsOfPd03jMP9LhtBQgFi-V8_Xj9VU76bB6FRUlbPU4XExqcATTzfeKq0rMCuNkvaRO4_RLM4",
-      "https://lh3.googleusercontent.com/aida-public/AB6AXuA89APyieoh6WR3f8eE7CaOm3Kuyw7ahcrQc78eo_HR25FoL3_DmQ2LLnLiE1TjFv2knxqgIkgR-4OSZy2SkD_kx56cU4dNOX5pRqIwyXCGCfP2WzOSPRlNX7WaTXw3esuBliqCqWI6m2y6I5zRbIGkoSb-ldxGfnE2zEqidgqS7ZWJEW_FdWcraUhvvGeCrGZxRvFZpgH2qIhueTaIOPnrwkmLdBq_Bddgw7CKJ0E",
-    ],
-  },
-  {
-    id: "col-duas",
-    filterCategory: "duas",
-    title: "Duas for Peace",
-    clipsCount: 9,
-    topBadgeIcon: "favorite",
-    topBadgeFilled: true,
-    bottomText: "Spiritual Healing",
-    bottomColorClass: "text-tertiary font-medium",
-    thumbnails: [
-      "https://lh3.googleusercontent.com/aida-public/AB6AXuBzRVhQnATrQNNYSAUS7oSQbvIMN2yOgwNNXbVjD5dSDk3M7yXppyKU1Og_JkSxnGQxshBsW3aWtt7Si9nTL3qi8XMHS4ICjF6pbXo9m-7ST50PPwljIU2uBm2fA1657coIZRBZcH2HtK5thnfRkhFML7C0-s2_rx9RPxmlVVBz0lbuHSGnSuiiQ9qkqwF_GJ2CVuuNqnZWiqoMSxP3LzkGpCiLY9XuSmLVoGVvnZM",
-      "https://lh3.googleusercontent.com/aida-public/AB6AXuCioqZWibODl5gOWwVdog_hkPqLoMnfQl0gtHhmrZRm5eKvW9uLXIQo4xudpXcRIu6apuytIEEp0Q9NGmWi43p0JCKpqFs5m9lbMCmo6EsEPNIkhb9PnaCJFvmUpWB4cCwPD1KPuuluTrYmDwMwjonWwQTC445qC2xUBDfUqGtYWlh-3YkOOuW9Xb-kF1VqcRSygDLHUatIKHyuFyA3u_5Xj1c9FpWQ6SNqcFGah3U",
-      "https://lh3.googleusercontent.com/aida-public/AB6AXuA_cLNjsVy2usMeE6IAqMB0m3lnkoxVjRFmCP9ju2gIvhMo1a4FThufqsAEZiSVrNMXsfBk0L3Ps1vmciDCgs6IyinlBhtycWcnOlxXzo8fp2gBJy_zfO0XOptnLIbo1m-kxcDJbJ_4sSiPNGuSwAaE33oeIoe7nBJ-QxjNwlzD4zFAKKyweqy4vV4dimIBBnrHwm4MJyF6-outw2jDkrKekwa6PnD2hVqVjyVIEmg",
-      "https://lh3.googleusercontent.com/aida-public/AB6AXuBeDQU0YfuHMJXjaVZXsOZFvwC3Gl72j7QSmS6SAAdnaveLhFCXco-S7kOc5wJ5_YCilHUiQM8A3U-u6chfRaqD7gI7LLeibrPZt6aKAcRWK1XUfmp7pn9gSeH5Ou0qxQ2aMhEiswAoFUTyquYSrJPWINleV_4dbZVFFmt8gvixYmHNonyE20qMg8Dl_Wgofc_PQqGoxK-HzmplYcCSwS728bZGd7ok6PBXE89oAY",
-    ],
-  },
-  {
-    id: "col-parenting",
-    filterCategory: "series",
-    title: "Parenting & Character",
-    clipsCount: 16,
-    topBadgeIcon: "alarm",
-    bottomText: "Tarbiyah series",
-    bottomColorClass: "text-on-surface-variant",
-    thumbnails: [
-      "https://lh3.googleusercontent.com/aida-public/AB6AXuBrqGubWELq1s6DXqyLRVRt0hOigUeXG60u3rAqE_DboLbJPYtS2oEovbJRbGWNzzHGAIq4sNSYRJ_vGmkG9ubrTyyo6fghgo6VB7TYkuGlv95ZzwsKmGiB1-BKUkz8WV-bMyYWrHeFA_gT4UVLntjWhzoRTFOvT1Bancwm0cgdDBWyVU8HQQftMINJtul9MQj-7KSZ1YamEvKFA393hq6Qn5jkO-qP6XWoyMAirf0",
-      "https://lh3.googleusercontent.com/aida-public/AB6AXuA7_i1yTi46F3-wqEq9bZTR2ubV4wc6twC37NA4N_ob5gFArhRvxedHoJ56L59ruXvZXmR3Ql0IWsGLXhHY-3inRUKVj9JTxZ_bzs7GutalD4HiEwV7yWoTBiMM8dbkfZojSci3IgBgc-NIfe2hVPO4ReuUI1ui7yHMWScqnNNw5rCR8eK93qLdtLikshw3bwP6q1qZ5gMxWYTRb8kXke0bJZewyk5qGRX6VDfvfWI",
-      "https://lh3.googleusercontent.com/aida-public/AB6AXuCalmxGzHbJvjgQjk-jrhsZDp6IU9ZnOCDA7MSNWBzmSvQaOpoRhmwfIdNE3nU1hRcBlOV0SAxbRPzrEh4vtXUcONgESu7VL6rDnCmzhZaCkKf-OA9SwnxFZczvG0lvfm3-FIWg7Tzd9Xf03nDNaQQYye909rMpU2slm57RqePp1jYInz1PsxKi8Nrdz3qxwkTU6VRPtHa0SRYwdCqf2b9gK6IIru7ksBZX2ywzdTw",
-      "https://lh3.googleusercontent.com/aida-public/AB6AXuCKea6oQcczHYA4UqF7k18MP3blAXwiZM9cyX9ifqmImFnXr38D7TnS8wAnIIG9jLbyNbRxSt6-Y3xaj3DWw6WzwbTlBgb95xuBtSs6Rplb6Hc0jQqmGjdOMfFR76YF9yZN31yg8QNuVunJwFnP7eY4b4XMd_hZJDpKH7tip10rhAxX7y-E3erS8D05McfyVSbiOPvdCb5D_PCHcXiHPEfny_AqwxU_ovCfBeWXbyI",
-    ],
-  },
-];
-
-interface SavedReelGridItem {
+export interface SavedReelItem {
   id: string;
-  filterCategory: "all" | "duas" | "series";
+  saved_id: string;
+  collection_id?: string | null;
+  collection_ids?: string[];
+  filter_category: "all" | "duas" | "series" | string;
   title: string;
-  topRightIcon: "play_circle" | "movie";
-  metaIcon: "visibility" | "schedule";
-  metaLabel: string;
-  imageUrl: string;
+  scholar_name: string;
+  top_right_icon: "play_circle" | "movie" | string;
+  meta_icon: "visibility" | "schedule" | string;
+  meta_label: string;
+  image_url: string;
+  video_url: string;
   alt: string;
+  duration_seconds: number;
 }
 
-const SAVED_REELS_GRID: SavedReelGridItem[] = [
-  {
-    id: "sr-1",
-    filterCategory: "series",
-    title: "Repentance & Hope",
-    topRightIcon: "play_circle",
-    metaIcon: "visibility",
-    metaLabel: "48.2k",
-    alt: "Ustadh Nouman lecture clip",
-    imageUrl:
-      "https://lh3.googleusercontent.com/aida-public/AB6AXuAGO-4bMHdlcDSLalYAQRZt2iBC1f8nOx7qBmu7-5V6_WZxHz5ipDydVYU7RJ4ZdIe2MrM164JcrjsIUaK5cbsMScl57_TfwJEdx-FyQX3ZyFVCwIds6nheUfrjjPtbAX_4ZtP0pFqId9nf0IGJ9w7d5ASb6yMKGv77BZDO7R-nJHl1iG1pWDhGic9swuD2ckRfLhI7643GWTnvIaIYBdda9gF_bUdzuxXvix2sliY",
-  },
-  {
-    id: "sr-2",
-    filterCategory: "duas",
-    title: "Morning Adhkar",
-    topRightIcon: "play_circle",
-    metaIcon: "visibility",
-    metaLabel: "112k",
-    alt: "Morning Adhkar clip",
-    imageUrl:
-      "https://lh3.googleusercontent.com/aida-public/AB6AXuAqn6h_K3qROBoeRXm_AVBkpfrxVqML0FKtZg283sKIi0uLnX0XInqX5odY0nVBYoxKrucyJDeu_BMmOI1vC8kdekIsyYDiaHGXZJddjEM-qhBblk-HVk-htRhqm2hU9R4qy_AOpYc-laTuqb6pJ42o_07P2mUd-qLvxoF2eGGwZuTtPi1g5XNpA0dayzpmbAS4Z9A-AyHxy-oUAjxEkyo57Pyir2f80Cvpve4PAns",
-  },
-  {
-    id: "sr-3",
-    filterCategory: "series",
-    title: "Wake Up for Fajr",
-    topRightIcon: "movie",
-    metaIcon: "schedule",
-    metaLabel: "01:30",
-    alt: "Sunrise over minarets",
-    imageUrl:
-      "https://lh3.googleusercontent.com/aida-public/AB6AXuDwTulnvrJi4D1BSlUNTUVZlPvnYzzy1sf80SqDMEdvJrPSluEATN-h0-Z6Q77L5-HYhFam8cRjg08g81yU5iRvJp4isQxWkT7khkZDcKg1JTnMFryJu_MWUJTzxk1730cKvBdfmIxSDEwfRsNBGDNiGqcGh436IxJwRYDZX5DBJ1zFl9xDYAHDJpRKcq_080wLnNE7r8sem0GE0txTcS6C3S1FIGtYbnPaWlN-zR4",
-  },
-  {
-    id: "sr-4",
-    filterCategory: "series",
-    title: "Surah Al-Kahf Gems",
-    topRightIcon: "play_circle",
-    metaIcon: "visibility",
-    metaLabel: "94k",
-    alt: "Ustadh gesturing in lecture",
-    imageUrl:
-      "https://lh3.googleusercontent.com/aida-public/AB6AXuCG5ALxJSUySZDTUfBti4ZGmGeuGYJGF5fvkxzO_TLhdJ4mQn7WnUzM1uXUUoIandCjxUXAaLuTEq-j5Tx1VS930KgusKhuo955cSzxUYFlBxKs_Hh6kevRfDHF4P_RKbJzK7IyRUFhOsbZ3bZjPSeknssx7kwwLa8RFqUfNTQUsp4iZPwjZoLUA_lah1nlKw_HG1LZNvAgC_lawcy7qkxPTp9-MNndl_oU8UQqM3g",
-  },
-  {
-    id: "sr-5",
-    filterCategory: "duas",
-    title: "Dua for Restlessness",
-    topRightIcon: "movie",
-    metaIcon: "schedule",
-    metaLabel: "01:15",
-    alt: "Supplication with open palms",
-    imageUrl:
-      "https://lh3.googleusercontent.com/aida-public/AB6AXuCioqZWibODl5gOWwVdog_hkPqLoMnfQl0gtHhmrZRm5eKvW9uLXIQo4xudpXcRIu6apuytIEEp0Q9NGmWi43p0JCKpqFs5m9lbMCmo6EsEPNIkhb9PnaCJFvmUpWB4cCwPD1KPuuluTrYmDwMwjonWwQTC445qC2xUBDfUqGtYWlh-3YkOOuW9Xb-kF1VqcRSygDLHUatIKHyuFyA3u_5Xj1c9FpWQ6SNqcFGah3U",
-  },
-  {
-    id: "sr-6",
-    filterCategory: "series",
-    title: "Patience in Hardship",
-    topRightIcon: "play_circle",
-    metaIcon: "visibility",
-    metaLabel: "35k",
-    alt: "Ancient architectural arch",
-    imageUrl:
-      "https://lh3.googleusercontent.com/aida-public/AB6AXuCKea6oQcczHYA4UqF7k18MP3blAXwiZM9cyX9ifqmImFnXr38D7TnS8wAnIIG9jLbyNbRxSt6-Y3xaj3DWw6WzwbTlBgb95xuBtSs6Rplb6Hc0jQqmGjdOMfFR76YF9yZN31yg8QNuVunJwFnP7eY4b4XMd_hZJDpKH7tip10rhAxX7y-E3erS8D05McfyVSbiOPvdCb5D_PCHcXiHPEfny_AqwxU_ovCfBeWXbyI",
-  },
-];
+export interface SavedOverviewResponse {
+  user: string;
+  filter_category: string;
+  query: string;
+  total_items: number;
+  total_collections_count: number;
+  total_saved_reels_count: number;
+  active_reminders_count: number;
+  next_reflection_reminder: {
+    title: string;
+    subtitle: string;
+    active: boolean;
+  };
+  collections: SavedCollectionItem[];
+  saved_reels: SavedReelItem[];
+}
 
 export function SavedView() {
+  const queryClient = useQueryClient();
+  const assignDialogRef = useRef<HTMLDialogElement | null>(null);
+  const assignDialogTitleId = useId();
+
   const [activeFilter, setActiveFilter] = useState<
     "all" | "collections" | "reminders" | "series" | "duas"
   >("all");
-  const [collections, setCollections] =
-    useState<CollectionCarouselCard[]>(INITIAL_COLLECTIONS);
+  const [selectedCollectionId, setSelectedCollectionId] = useState<
+    string | null
+  >(null);
+  const [assigningClip, setAssigningClip] = useState<SavedReelItem | null>(
+    null
+  );
   const [showNewModal, setShowNewModal] = useState(false);
   const [newCollectionName, setNewCollectionName] = useState("");
+  const [newCollectionCategory, setNewCollectionCategory] = useState<
+    "collections" | "reminders" | "series" | "duas"
+  >("collections");
+  const [newReminderLabel, setNewReminderLabel] = useState("");
   const [showSearchBar, setShowSearchBar] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [isManageMode, setIsManageMode] = useState(false);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  const triggerToast = (msg: string) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(null), 2400);
+  };
+
+  const {
+    data,
+    isLoading,
+    isError,
+    error,
+    refetch,
+  } = useQuery<SavedOverviewResponse>({
+    queryKey: [
+      "saved",
+      activeFilter,
+      selectedCollectionId || "",
+      searchQuery.trim(),
+    ],
+    queryFn: () =>
+      apiRequest<SavedOverviewResponse>("/saved", {
+        params: {
+          filter_category: activeFilter,
+          collection_id: selectedCollectionId || undefined,
+          q: searchQuery.trim() || undefined,
+        },
+      }),
+  });
+
+  // Open/close native modal <dialog> for organizing a saved clip into collections,
+  // including fallback light-dismiss where HTMLDialogElement.prototype.closedBy is unsupported
+  useEffect(() => {
+    const dialog = assignDialogRef.current;
+    if (!dialog) return;
+
+    if (assigningClip) {
+      if (!dialog.open) {
+        dialog.showModal();
+      }
+    } else if (dialog.open) {
+      dialog.close();
+    }
+  }, [assigningClip]);
+
+  useEffect(() => {
+    const dialog = assignDialogRef.current;
+    if (!dialog) return;
+
+    const handleClose = () => {
+      dialog.returnValue = "";
+      setAssigningClip(null);
+    };
+    dialog.addEventListener("close", handleClose);
+
+    let cleanupFallback: (() => void) | undefined;
+    if (
+      typeof HTMLDialogElement !== "undefined" &&
+      !("closedBy" in HTMLDialogElement.prototype)
+    ) {
+      const handleBackdropClick = (event: MouseEvent) => {
+        if (event.target !== dialog) return;
+        const rect = dialog.getBoundingClientRect();
+        const isDialogContent =
+          rect.top <= event.clientY &&
+          event.clientY <= rect.top + rect.height &&
+          rect.left <= event.clientX &&
+          event.clientX <= rect.left + rect.width;
+        if (!isDialogContent) {
+          dialog.close();
+        }
+      };
+      dialog.addEventListener("click", handleBackdropClick);
+      cleanupFallback = () =>
+        dialog.removeEventListener("click", handleBackdropClick);
+    }
+
+    return () => {
+      dialog.removeEventListener("close", handleClose);
+      cleanupFallback?.();
+    };
+  }, []);
+
+  const createCollectionMutation = useMutation({
+    mutationFn: (payload: {
+      title: string;
+      category: string;
+      reminder_label: string;
+    }) =>
+      apiRequest<SavedCollectionItem>("/saved/collections", {
+        method: "POST",
+        data: payload,
+      }),
+    onSuccess: (createdCol) => {
+      setNewCollectionName("");
+      setNewReminderLabel("");
+      setShowNewModal(false);
+      triggerToast(`Created "${createdCol.title}"`);
+      queryClient.invalidateQueries({ queryKey: ["saved"] });
+    },
+  });
+
+  const deleteCollectionMutation = useMutation({
+    mutationFn: (collectionId: string) =>
+      apiRequest<{ status: string; collection_id: string }>(
+        `/saved/collections/${collectionId}`,
+        { method: "DELETE" }
+      ),
+    onSuccess: (_res, deletedId) => {
+      if (selectedCollectionId === deletedId) {
+        setSelectedCollectionId(null);
+      }
+      triggerToast("Collection deleted");
+      queryClient.invalidateQueries({ queryKey: ["saved"] });
+    },
+  });
+
+  const toggleClipInCollectionMutation = useMutation({
+    mutationFn: ({
+      collectionId,
+      clipId,
+    }: {
+      collectionId: string;
+      clipId: string;
+    }) =>
+      apiRequest<{
+        status: string;
+        in_collection: boolean;
+        collection: SavedCollectionItem;
+      }>(`/saved/collections/${collectionId}/clips/${clipId}`, {
+        method: "POST",
+      }),
+    onSuccess: (res, vars) => {
+      setAssigningClip((prev) => {
+        if (!prev || prev.id !== vars.clipId) return prev;
+        const existing = prev.collection_ids ?? [];
+        const nextIds = res.in_collection
+          ? Array.from(new Set([...existing, vars.collectionId]))
+          : existing.filter((id) => id !== vars.collectionId);
+        return { ...prev, collection_ids: nextIds };
+      });
+      triggerToast(
+        res.in_collection
+          ? `Added to "${res.collection.title}"`
+          : `Removed from "${res.collection.title}"`
+      );
+      queryClient.invalidateQueries({ queryKey: ["saved"] });
+      queryClient.invalidateQueries({ queryKey: ["my-profile"] });
+    },
+  });
+
+  const removeSavedClipMutation = useMutation({
+    mutationFn: (clipId: string) =>
+      apiRequest<{ status: string; clip_id: string }>(`/saved/clips/${clipId}`, {
+        method: "DELETE",
+      }),
+    onSuccess: () => {
+      triggerToast("Removed from Saved");
+      queryClient.invalidateQueries({ queryKey: ["saved"] });
+      queryClient.invalidateQueries({ queryKey: ["library-catalog"] });
+      queryClient.invalidateQueries({ queryKey: ["library-popular"] });
+      queryClient.invalidateQueries({ queryKey: ["home-feed"] });
+      queryClient.invalidateQueries({ queryKey: ["my-profile"] });
+    },
+  });
 
   const handleCreateCollection = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = newCollectionName.trim();
-    if (!trimmed) return;
-    const created: CollectionCarouselCard = {
-      id: `col-${Date.now()}`,
-      filterCategory: "collections",
+    if (!trimmed || createCollectionMutation.isPending) return;
+    createCollectionMutation.mutate({
       title: trimmed,
-      clipsCount: 1,
-      topBadgeIcon: "alarm",
-      bottomText: "Just now",
-      bottomColorClass: "text-on-surface-variant",
-      thumbnails: INITIAL_COLLECTIONS[0].thumbnails,
-    };
-    setCollections((prev) => [created, ...prev]);
-    setNewCollectionName("");
-    setShowNewModal(false);
+      category: newCollectionCategory,
+      reminder_label: newReminderLabel.trim(),
+    });
   };
 
-  const filteredCollections = collections.filter((col) => {
-    const matchesSearch = col.title
-      .toLowerCase()
-      .includes(searchQuery.toLowerCase());
-    if (
-      activeFilter === "all" ||
-      activeFilter === "collections"
-    ) {
-      return matchesSearch;
-    }
-    return col.filterCategory === activeFilter && matchesSearch;
-  });
-
-  const filteredReels = SAVED_REELS_GRID.filter((reel) => {
-    const matchesSearch = reel.title
-      .toLowerCase()
-      .includes(searchQuery.toLowerCase());
-    if (activeFilter === "duas") {
-      return reel.filterCategory === "duas" && matchesSearch;
-    }
-    if (activeFilter === "series") {
-      return reel.filterCategory === "series" && matchesSearch;
-    }
-    return matchesSearch;
-  });
+  const collections = data?.collections ?? [];
+  const savedReels = data?.saved_reels ?? [];
+  const totalItems = data?.total_items ?? 0;
+  const totalCollectionsCount = data?.total_collections_count ?? 0;
+  const totalSavedReelsCount = data?.total_saved_reels_count ?? 0;
+  const activeRemindersCount = data?.active_reminders_count ?? 0;
+  const selectedCollection =
+    collections.find((c) => c.id === selectedCollectionId) ?? null;
+  const hasActiveSearchOrFilter =
+    activeFilter !== "all" ||
+    Boolean(selectedCollectionId) ||
+    Boolean(searchQuery.trim());
+  const isCompletelyEmpty =
+    !isLoading &&
+    !isError &&
+    totalCollectionsCount === 0 &&
+    totalSavedReelsCount === 0 &&
+    !hasActiveSearchOrFilter;
 
   return (
     <div className="min-h-screen flex flex-col bg-surface text-on-surface">
+      {/* Toast Notification */}
+      {toastMsg && (
+        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-inverse-surface text-inverse-on-surface text-xs font-medium shadow-lg whitespace-nowrap">
+          {toastMsg}
+        </div>
+      )}
+
       {/* Custom Top Header with Search, Add Collection, and Profile Avatar per Stitch */}
       <header className="fixed top-0 inset-x-0 z-50 bg-surface/90 backdrop-blur-xl shadow-[0_1px_12px_rgba(15,30,27,0.03)]">
         <div className="h-16 px-4 max-w-120 mx-auto flex items-center justify-between">
@@ -241,7 +311,11 @@ export function SavedView() {
               type="button"
               onClick={() => setShowSearchBar((prev) => !prev)}
               aria-label="Search saved items"
-              className="w-9 h-9 rounded-full bg-surface-container-low text-primary-dark flex items-center justify-center hover:bg-surface-container transition-colors cursor-pointer"
+              className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                showSearchBar
+                  ? "bg-primary-dark text-on-primary"
+                  : "bg-surface-container-low text-primary-dark hover:bg-surface-container"
+              }`}
             >
               <MaterialIcon name="search" className="text-xl" />
             </button>
@@ -249,34 +323,31 @@ export function SavedView() {
               type="button"
               onClick={() => setShowNewModal((prev) => !prev)}
               aria-label="Create collection"
-              className="w-9 h-9 rounded-full bg-surface-container-low text-primary-dark flex items-center justify-center hover:bg-surface-container transition-colors cursor-pointer"
+              className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                showNewModal
+                  ? "bg-primary-dark text-on-primary"
+                  : "bg-surface-container-low text-primary-dark hover:bg-surface-container"
+              }`}
             >
               <MaterialIcon name="add" className="text-[21px]" />
             </button>
-            <Link
-              className="flex items-center justify-center p-0.5 rounded-full hover:opacity-90 transition-opacity ml-1"
-              href="/profile"
-            >
-              <img
-                alt="Profile"
-                className="w-8 h-8 rounded-full object-cover"
-                src="https://lh3.googleusercontent.com/aida-public/AB6AXuDTjBYUNCtw6WFjawNCFE3YA3Vc-TqmysjuMM4ewsZVd_5ERBfPb4_8KGyeo4X_oeGpuIUGfjkJeqdNy6y5txGanG6eTcLYmK3EUzGEo_pWOuw9-sEJeUDzs1hC6JxA6g171cBYo8YCU88GkA41M4LkkeF3xVXGCwBW6q6eHQqogo8qtKy9fXVW0pkWkZ2BRprBgQungDCiaIgpP4VLOYdsGmC3V9GcmUV5dKDNmGI"
-              />
-            </Link>
+            <UserAvatarButton variant="light" className="ml-1" />
           </div>
         </div>
       </header>
 
       <main className="flex-1 flex flex-col relative w-full max-w-120 mx-auto pt-16 pb-28 bg-surface">
         <div className="flex flex-col w-full">
-          {/* Title and Item Count */}
+          {/* Title and Real Saved Item Count */}
           <div className="px-4 pt-4">
             <div className="flex items-center justify-between">
               <h2 className="text-2xl leading-8 font-bold text-primary-dark tracking-tight">
                 Saved
               </h2>
               <span className="text-[11px] leading-3.5 text-on-surface-variant font-medium">
-                61 items
+                {isLoading
+                  ? "Loading..."
+                  : `${totalItems} saved ${totalItems === 1 ? "clip" : "clips"} • ${totalCollectionsCount} ${totalCollectionsCount === 1 ? "collection" : "collections"}`}
               </span>
             </div>
           </div>
@@ -284,14 +355,26 @@ export function SavedView() {
           {/* Optional Expandable Search Input */}
           {showSearchBar && (
             <div className="px-4 mt-3">
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search saved collections or clips..."
-                className="w-full h-10 px-4 rounded-full bg-surface-container-lowest text-sm text-on-surface placeholder:text-outline shadow-2xs focus:outline-none"
-                autoFocus
-              />
+              <div className="relative flex items-center">
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search saved collections or clips..."
+                  className="w-full h-10 pl-4 pr-9 rounded-full bg-surface-container-lowest text-sm text-on-surface placeholder:text-outline shadow-2xs focus:outline-none"
+                  autoFocus
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery("")}
+                    aria-label="Clear search"
+                    className="absolute right-3 text-on-surface-variant hover:text-on-surface cursor-pointer"
+                  >
+                    <MaterialIcon name="close" className="text-base" />
+                  </button>
+                )}
+              </div>
             </div>
           )}
 
@@ -301,17 +384,50 @@ export function SavedView() {
               onSubmit={handleCreateCollection}
               className="mx-4 mt-3 p-4 rounded-xl bg-surface-container-lowest shadow-xs border border-surface-container flex flex-col gap-3"
             >
-              <label className="text-xs font-semibold text-on-surface">
-                New Collection Name
-              </label>
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-semibold text-on-surface">
+                  New Private Collection
+                </label>
+                <span className="text-[11px] text-on-surface-variant flex items-center gap-1">
+                  <MaterialIcon name="lock" className="text-xs" />
+                  Only visible to you
+                </span>
+              </div>
               <input
                 type="text"
                 value={newCollectionName}
                 onChange={(e) => setNewCollectionName(e.target.value)}
-                placeholder="e.g. Jannah Reminders, Ramadan Prep..."
+                placeholder="e.g. Fajr Reflections, Ramadan Duas..."
                 className="w-full h-10 px-3.5 rounded-xl bg-surface-container-low text-sm text-on-surface focus:outline-none"
                 autoFocus
               />
+              <div className="grid grid-cols-2 gap-2">
+                <select
+                  value={newCollectionCategory}
+                  onChange={(e) =>
+                    setNewCollectionCategory(
+                      e.target.value as
+                        | "collections"
+                        | "reminders"
+                        | "series"
+                        | "duas"
+                    )
+                  }
+                  className="h-9 px-3 rounded-xl bg-surface-container-low text-xs text-on-surface focus:outline-none"
+                >
+                  <option value="collections">General Collection</option>
+                  <option value="reminders">Daily Reminder</option>
+                  <option value="series">Lecture Series</option>
+                  <option value="duas">Duas &amp; Adhkar</option>
+                </select>
+                <input
+                  type="text"
+                  value={newReminderLabel}
+                  onChange={(e) => setNewReminderLabel(e.target.value)}
+                  placeholder="Optional time (e.g. Daily 8:00 PM)"
+                  className="h-9 px-3 rounded-xl bg-surface-container-low text-xs text-on-surface focus:outline-none"
+                />
+              </div>
               <div className="flex items-center justify-end gap-2">
                 <button
                   type="button"
@@ -322,26 +438,30 @@ export function SavedView() {
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-1.5 rounded-full bg-primary-container text-on-primary text-xs font-semibold cursor-pointer"
+                  disabled={createCollectionMutation.isPending}
+                  className="px-4 py-1.5 rounded-full bg-primary-container text-on-primary text-xs font-semibold cursor-pointer disabled:opacity-60"
                 >
-                  Create
+                  {createCollectionMutation.isPending ? "Creating..." : "Create"}
                 </button>
               </div>
             </form>
           )}
 
-          {/* Horizontal Filter Pills (Instagram Saved subheader style) */}
+          {/* Horizontal Filter Pills */}
           <div className="flex items-center gap-2 overflow-x-auto px-4 py-2 no-scrollbar">
             <button
               type="button"
-              onClick={() => setActiveFilter("all")}
+              onClick={() => {
+                setActiveFilter("all");
+                setSelectedCollectionId(null);
+              }}
               className={`px-4 py-1.5 rounded-full text-xs leading-4 whitespace-nowrap transition-all cursor-pointer ${
-                activeFilter === "all"
+                activeFilter === "all" && !selectedCollectionId
                   ? "bg-primary-dark text-on-primary font-semibold shadow-2xs"
                   : "bg-surface-container text-on-surface font-medium hover:bg-surface-container-high"
               }`}
             >
-              All
+              All ({totalSavedReelsCount})
             </button>
             <button
               type="button"
@@ -352,7 +472,7 @@ export function SavedView() {
                   : "bg-surface-container text-on-surface font-medium hover:bg-surface-container-high"
               }`}
             >
-              Collections
+              Collections ({totalCollectionsCount})
             </button>
             <button
               type="button"
@@ -363,14 +483,16 @@ export function SavedView() {
                   : "bg-surface-container text-on-surface font-medium hover:bg-surface-container-high"
               }`}
             >
-              <MaterialIcon name="notifications_active" className={`text-[15px] ${
+              <MaterialIcon
+                name="notifications_active"
+                className={`text-[15px] ${
                   activeFilter === "reminders"
                     ? "text-secondary-container"
                     : "text-secondary"
                 }`}
                 style={{ fontVariationSettings: "'FILL' 1" }}
-               />
-              <span>Reminders (2 active)</span>
+              />
+              <span>Reminders ({activeRemindersCount} active)</span>
             </button>
             <button
               type="button"
@@ -402,174 +524,611 @@ export function SavedView() {
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-start gap-3">
                   <div className="w-10 h-10 rounded-xl bg-primary-dark text-on-primary flex items-center justify-center shrink-0 shadow-2xs mt-0.5">
-                    <MaterialIcon name="notifications_active" className="text-xl"
+                    <MaterialIcon
+                      name="notifications_active"
+                      className="text-xl"
                       style={{ fontVariationSettings: "'FILL' 1" }}
-                     />
+                    />
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
                       <span className="text-[11px] leading-3.5 font-semibold uppercase tracking-wider text-primary-dark">
                         Next Reflection Reminder
                       </span>
-                      <span className="inline-block w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                      {(data?.next_reflection_reminder?.active ?? false) && (
+                        <span className="inline-block w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                      )}
                     </div>
                     <p className="text-base leading-6 text-on-surface font-semibold mt-0.5">
-                      🌅 Fajr Reflection • 05:45 AM
+                      {data?.next_reflection_reminder?.title ??
+                        "🌅 Fajr Reflection • 05:45 AM"}
                     </p>
                     <p className="text-xs leading-tight text-on-surface-variant mt-0.5">
-                      Gentle prompts to revisit your saved reminders at your
-                      chosen times.
+                      {data?.next_reflection_reminder?.subtitle ??
+                        "Create a Daily Reminder collection to schedule reflection prompts."}
                     </p>
                   </div>
                 </div>
-                <Link
-                  className="text-[11px] leading-3.5 text-primary-dark font-semibold hover:underline whitespace-nowrap pt-1"
-                  href="/profile"
-                >
-                  Manage
-                </Link>
-              </div>
-            </div>
-          </div>
-
-          {/* Collections Section (Instagram-inspired Carousel / Grid) */}
-          <div className="flex flex-col mt-1">
-            <div className="flex items-center justify-between px-4 mb-2.5">
-              <div className="flex items-center gap-1.5">
-                <MaterialIcon name="folder" className="text-xl text-primary-dark"
-                  style={{ fontVariationSettings: "'FILL' 1" }}
-                 />
-                <h3 className="text-lg leading-6 text-on-surface font-semibold">
-                  Collections
-                </h3>
-              </div>
-              <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setActiveFilter("all")}
-                  className="text-xs leading-4 text-primary-dark font-semibold flex items-center gap-0.5 hover:underline cursor-pointer"
+                  onClick={() => {
+                    setNewCollectionCategory("reminders");
+                    setShowNewModal(true);
+                  }}
+                  className="text-[11px] leading-3.5 text-primary-dark font-semibold hover:underline whitespace-nowrap pt-1 cursor-pointer"
                 >
-                  <span>See all</span>
-                  <MaterialIcon name="chevron_right" className="text-base" />
+                  + Reminder
                 </button>
               </div>
             </div>
-
-            {/* Horizontal Scrolling Collections Cards */}
-            <div className="flex items-stretch gap-3 overflow-x-auto px-4 pb-2 no-scrollbar">
-              {filteredCollections.map((col) => (
-                <Link
-                  href="/feed"
-                  key={col.id}
-                  className="w-44 shrink-0 bg-surface-container-lowest rounded-xl overflow-hidden shadow-2xs flex flex-col cursor-pointer transition-all active:scale-[0.98]"
-                >
-                  <div className="relative h-28 w-full bg-surface-container grid grid-cols-2 grid-rows-2 gap-0.5 p-0.5">
-                    {col.thumbnails.map((thumb, idx) => (
-                      <img
-                        key={idx}
-                        alt={`${col.title} thumbnail ${idx + 1}`}
-                        className="w-full h-full object-cover"
-                        src={thumb}
-                      />
-                    ))}
-                    <div className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/50 backdrop-blur-md text-white flex items-center justify-center">
-                      <MaterialIcon name={col.topBadgeIcon} className="text-[13px]"
-                        style={{
-                          fontVariationSettings: col.topBadgeFilled
-                            ? "'FILL' 1"
-                            : "'FILL' 0",
-                        }}
-                       />
-                    </div>
-                  </div>
-                  <div className="p-2.5 flex flex-col flex-1 justify-between">
-                    <div>
-                      <div className="flex items-center gap-1 text-[11px] text-on-surface-variant mb-0.5">
-                        <MaterialIcon name="lock" className="text-xs" />
-                        <span>Private • {col.clipsCount} clips</span>
-                      </div>
-                      <h4 className="text-sm text-on-surface font-semibold leading-snug line-clamp-1">
-                        {col.title}
-                      </h4>
-                    </div>
-                    <p
-                      className={`text-[11px] mt-1 flex items-center gap-1 ${col.bottomColorClass}`}
-                    >
-                      {col.bottomIcon && (
-                        <MaterialIcon name={col.bottomIcon} className="text-[13px]" />
-                      )}
-                      <span>{col.bottomText}</span>
-                    </p>
-                  </div>
-                </Link>
-              ))}
-            </div>
           </div>
 
-          {/* Reels and posts Section Header (Instagram-exact layout) */}
-          <div className="mt-6 flex flex-col">
-            <div className="flex items-center justify-between px-4 mb-2">
-              <div className="flex items-center gap-1.5">
-                <MaterialIcon name="video_library" className="text-xl text-primary-dark" />
-                <h3 className="text-lg leading-6 text-on-surface font-semibold">
-                  Reels and posts
-                </h3>
+          {/* Error State */}
+          {isError && (
+            <div className="px-4 py-4">
+              <ErrorState
+                title="Could not load your Saved Sanctuary"
+                message={
+                  error instanceof Error
+                    ? error.message
+                    : "Unable to load your saved collections and reels right now."
+                }
+                onRetry={() => refetch()}
+              />
+            </div>
+          )}
+
+          {/* Loading State */}
+          {isLoading && (
+            <div className="px-4 py-2 flex flex-col gap-6">
+              <CardSkeletonGrid count={3} columns={3} aspect="reel" />
+            </div>
+          )}
+
+          {/* Global Empty State when the user has 0 collections and 0 saved clips */}
+          {isCompletelyEmpty && (
+            <div className="px-4 py-4">
+              <EmptyState
+                icon="bookmark"
+                title="Your Saved Sanctuary is empty"
+                description="You haven't bookmarked any reminders or created any private collections yet. Save beneficial clips from the Home Feed or Topic Library to revisit them peacefully."
+                actionLabel="Explore Topic Library"
+                actionHref="/library"
+              />
+            </div>
+          )}
+
+          {/* Collections + Saved Reels Sections when loaded */}
+          {!isLoading && !isError && !isCompletelyEmpty && (
+            <>
+              {/* Collections Section */}
+              <div className="flex flex-col mt-1">
+                <div className="flex items-center justify-between px-4 mb-2.5">
+                  <div className="flex items-center gap-1.5">
+                    <MaterialIcon
+                      name="folder"
+                      className="text-xl text-primary-dark"
+                      style={{ fontVariationSettings: "'FILL' 1" }}
+                    />
+                    <h3 className="text-lg leading-6 text-on-surface font-semibold">
+                      Collections
+                    </h3>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowNewModal(true)}
+                      className="text-xs leading-4 text-primary-dark font-semibold flex items-center gap-0.5 hover:underline cursor-pointer"
+                    >
+                      <span>+ New</span>
+                    </button>
+                    {(activeFilter !== "all" || selectedCollectionId) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveFilter("all");
+                          setSelectedCollectionId(null);
+                        }}
+                        className="text-xs leading-4 text-on-surface-variant font-semibold flex items-center gap-0.5 hover:underline cursor-pointer ml-1"
+                      >
+                        <span>Show all</span>
+                        <MaterialIcon
+                          name="chevron_right"
+                          className="text-base"
+                        />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {collections.length === 0 ? (
+                  <div className="px-4 pb-2">
+                    <div className="rounded-xl border border-dashed border-outline-variant bg-surface-container-low/60 px-4 py-3.5 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-9 h-9 rounded-lg bg-surface-container text-primary-dark flex items-center justify-center shrink-0">
+                          <MaterialIcon name="folder" className="text-lg" />
+                        </div>
+                        <div className="flex flex-col min-w-0">
+                          <span className="text-xs font-semibold text-on-surface">
+                            No private collections yet
+                          </span>
+                          <span className="text-[11px] text-on-surface-variant">
+                            Organize your saved clips into custom folders or
+                            reminders.
+                          </span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowNewModal(true)}
+                        className="shrink-0 px-3 py-1.5 rounded-full bg-primary-dark text-on-primary text-xs font-semibold cursor-pointer"
+                      >
+                        Create
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex items-stretch gap-3 overflow-x-auto px-4 pb-2 no-scrollbar">
+                    {collections.map((col) => {
+                      const isSelected = selectedCollectionId === col.id;
+                      const realVideos = col.video_urls ?? [];
+                      return (
+                        <div
+                          key={col.id}
+                          className={`relative w-44 shrink-0 bg-surface-container-lowest rounded-xl overflow-hidden shadow-2xs flex flex-col transition-all ${
+                            isSelected
+                              ? "ring-2 ring-primary-dark shadow-sm"
+                              : "border border-surface-container"
+                          }`}
+                        >
+                          {isManageMode && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                deleteCollectionMutation.mutate(col.id)
+                              }
+                              aria-label={`Delete ${col.title}`}
+                              className="absolute top-1.5 left-1.5 z-20 w-6 h-6 rounded-full bg-error text-white flex items-center justify-center shadow-sm hover:opacity-90 cursor-pointer"
+                            >
+                              <MaterialIcon name="close" className="text-xs" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSelectedCollectionId((prev) =>
+                                prev === col.id ? null : col.id
+                              )
+                            }
+                            className="flex flex-col flex-1 text-left cursor-pointer active:scale-[0.98]"
+                          >
+                            {/* Real Video / Empty Folder Cover (zero fake stock photos) */}
+                            {realVideos.length === 0 ? (
+                              <div className="relative h-28 w-full bg-surface-container-low flex flex-col items-center justify-center gap-1 text-on-surface-variant">
+                                <MaterialIcon
+                                  name="folder"
+                                  className="text-3xl text-primary-dark/60"
+                                />
+                                <span className="text-[11px] font-medium">
+                                  Empty collection
+                                </span>
+                                <div className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-primary-dark/10 text-primary-dark flex items-center justify-center">
+                                  <MaterialIcon
+                                    name={col.top_badge_icon || "folder"}
+                                    className="text-[13px]"
+                                  />
+                                </div>
+                              </div>
+                            ) : realVideos.length === 1 ? (
+                              <div className="relative h-28 w-full bg-black overflow-hidden">
+                                <video
+                                  src={resolveCdnMediaUrl(realVideos[0])}
+                                  preload="metadata"
+                                  muted
+                                  playsInline
+                                  className="w-full h-full object-cover"
+                                />
+                                <div className="absolute inset-0 bg-linear-to-t from-black/50 via-transparent to-transparent pointer-events-none" />
+                                <div className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/50 backdrop-blur-md text-white flex items-center justify-center">
+                                  <MaterialIcon
+                                    name={col.top_badge_icon || "folder"}
+                                    className="text-[13px]"
+                                  />
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="relative h-28 w-full bg-surface-container grid grid-cols-2 grid-rows-2 gap-0.5 p-0.5">
+                                {[0, 1, 2, 3].map((slotIdx) => {
+                                  const vidSrc = realVideos[slotIdx];
+                                  return vidSrc ? (
+                                    <video
+                                      key={slotIdx}
+                                      src={resolveCdnMediaUrl(vidSrc)}
+                                      preload="metadata"
+                                      muted
+                                      playsInline
+                                      className="w-full h-full object-cover bg-black"
+                                    />
+                                  ) : (
+                                    <div
+                                      key={slotIdx}
+                                      className="w-full h-full bg-surface-container-low flex items-center justify-center text-primary-dark/30"
+                                    >
+                                      <MaterialIcon
+                                        name="play_circle"
+                                        className="text-base"
+                                      />
+                                    </div>
+                                  );
+                                })}
+                                <div className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/50 backdrop-blur-md text-white flex items-center justify-center">
+                                  <MaterialIcon
+                                    name={col.top_badge_icon || "folder"}
+                                    className="text-[13px]"
+                                  />
+                                </div>
+                              </div>
+                            )}
+
+                            <div className="p-2.5 flex flex-col flex-1 justify-between w-full">
+                              <div>
+                                <div className="flex items-center gap-1 text-[11px] text-on-surface-variant mb-0.5">
+                                  <MaterialIcon name="lock" className="text-xs" />
+                                  <span>
+                                    Private • {col.clips_count}{" "}
+                                    {col.clips_count === 1 ? "clip" : "clips"}
+                                  </span>
+                                </div>
+                                <h4 className="text-sm text-on-surface font-semibold leading-snug line-clamp-1">
+                                  {col.title}
+                                </h4>
+                              </div>
+                              <p
+                                className={`text-[11px] mt-1 flex items-center gap-1 ${col.bottom_color_class}`}
+                              >
+                                {col.bottom_icon && (
+                                  <MaterialIcon
+                                    name={col.bottom_icon}
+                                    className="text-[13px]"
+                                  />
+                                )}
+                                <span>
+                                  {isSelected
+                                    ? "Viewing folder"
+                                    : col.bottom_text}
+                                </span>
+                              </p>
+                            </div>
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Reels and posts Section Header */}
+              <div className="mt-6 flex flex-col">
+                <div className="flex items-center justify-between px-4 mb-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <MaterialIcon
+                      name="video_library"
+                      className="text-xl text-primary-dark shrink-0"
+                    />
+                    <h3 className="text-lg leading-6 text-on-surface font-semibold truncate">
+                      {selectedCollection
+                        ? `${selectedCollection.title} (${savedReels.length})`
+                        : `Saved Reels & Posts (${savedReels.length})`}
+                    </h3>
+                  </div>
+                  <div className="flex items-center gap-3 shrink-0">
+                    {selectedCollection && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedCollectionId(null)}
+                        className="text-xs leading-4 font-semibold text-on-surface-variant hover:text-primary-dark cursor-pointer"
+                      >
+                        All Saved
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setIsManageMode((prev) => !prev)}
+                      className={`text-xs leading-4 font-semibold hover:underline cursor-pointer ${
+                        isManageMode ? "text-error" : "text-primary-dark"
+                      }`}
+                    >
+                      {isManageMode ? "Done" : "Manage"}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Edge-to-edge 3-column media grid with REAL <video> previews & deep-linking */}
+                {savedReels.length === 0 ? (
+                  <div className="px-4 py-2">
+                    <EmptyState
+                      icon={selectedCollection ? "folder" : "bookmark"}
+                      title={
+                        selectedCollection
+                          ? `"${selectedCollection.title}" has no clips yet`
+                          : hasActiveSearchOrFilter
+                            ? "No saved clips match your filter"
+                            : "No saved reels or posts yet"
+                      }
+                      description={
+                        selectedCollection
+                          ? "Switch to All Saved and tap the folder icon on any saved clip to add it to this collection."
+                          : hasActiveSearchOrFilter
+                            ? "Clear your filter or search query to view all of your bookmarked reflections."
+                            : "Tap the bookmark icon on any clip in the Home Feed or Topic Library to save it here."
+                      }
+                      actionLabel={
+                        selectedCollection || hasActiveSearchOrFilter
+                          ? "Show All Saved"
+                          : "Browse Topic Library"
+                      }
+                      actionHref={
+                        selectedCollection || hasActiveSearchOrFilter
+                          ? undefined
+                          : "/library"
+                      }
+                      onAction={
+                        selectedCollection || hasActiveSearchOrFilter
+                          ? () => {
+                              setSelectedCollectionId(null);
+                              setSearchQuery("");
+                              setActiveFilter("all");
+                            }
+                          : undefined
+                      }
+                    />
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-3 gap-0.5 bg-surface-variant/30">
+                    {savedReels.map((item) => {
+                      const inFolderCount = item.collection_ids?.length ?? 0;
+                      return (
+                        <div
+                          key={item.id}
+                          className="relative aspect-9/16 bg-black overflow-hidden group"
+                        >
+                          {isManageMode ? (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                removeSavedClipMutation.mutate(item.id)
+                              }
+                              aria-label={`Remove ${item.title} from saved`}
+                              className="absolute top-2 left-2 z-20 px-2 py-0.5 rounded-full bg-error text-white text-[10px] font-semibold flex items-center gap-0.5 shadow-sm hover:opacity-95 cursor-pointer"
+                            >
+                              <MaterialIcon name="close" className="text-xs" />
+                              <span>Remove</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                setAssigningClip(item);
+                              }}
+                              aria-label={`Organize ${item.title} into collections`}
+                              title="Add to Collection"
+                              className={`absolute top-2 left-2 z-20 w-7 h-7 rounded-full backdrop-blur-md flex items-center justify-center shadow-2xs transition-colors cursor-pointer ${
+                                inFolderCount > 0
+                                  ? "bg-secondary-container text-on-secondary-container"
+                                  : "bg-black/45 text-white/90 hover:bg-black/70"
+                              }`}
+                            >
+                              <MaterialIcon
+                                name="folder"
+                                filled={inFolderCount > 0}
+                                className="text-[15px]"
+                              />
+                            </button>
+                          )}
+
+                          <Link
+                            href={`/saved/watch?clip=${item.id}${
+                              selectedCollectionId
+                                ? `&collection=${selectedCollectionId}`
+                                : ""
+                            }${
+                              activeFilter !== "all"
+                                ? `&filter=${activeFilter}`
+                                : ""
+                            }${
+                              searchQuery.trim()
+                                ? `&q=${encodeURIComponent(searchQuery.trim())}`
+                                : ""
+                            }`}
+                            className="block w-full h-full cursor-pointer"
+                          >
+                            {item.video_url ? (
+                              <video
+                                src={resolveCdnMediaUrl(item.video_url)}
+                                preload="metadata"
+                                muted
+                                playsInline
+                                onMouseEnter={(e) => {
+                                  e.currentTarget.play().catch(() => {});
+                                }}
+                                onMouseLeave={(e) => {
+                                  e.currentTarget.pause();
+                                  e.currentTarget.currentTime = 0;
+                                }}
+                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                              />
+                            ) : (
+                              <img
+                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                alt={item.alt}
+                                src={item.image_url}
+                              />
+                            )}
+                            <div className="absolute inset-0 bg-linear-to-t from-black/85 via-black/10 to-black/25 pointer-events-none" />
+                            <div className="absolute top-2 right-2 text-white drop-shadow-xs pointer-events-none">
+                              <MaterialIcon
+                                name={item.top_right_icon || "play_circle"}
+                                className="text-lg"
+                              />
+                            </div>
+                            <div className="absolute bottom-2 inset-x-2 text-white pointer-events-none">
+                              <p className="text-[11px] font-semibold leading-tight line-clamp-2">
+                                {item.title}
+                              </p>
+                              <p className="text-[10px] text-white/80 truncate mt-0.5">
+                                {item.scholar_name}
+                              </p>
+                              <div className="flex items-center gap-1 mt-0.5 text-[10px] text-secondary-container font-medium">
+                                <MaterialIcon
+                                  name={item.meta_icon || "schedule"}
+                                  className="text-xs"
+                                />
+                                <span>{item.meta_label}</span>
+                              </div>
+                            </div>
+                          </Link>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      </main>
+
+      {/* Native Accessible Modal Dialog for Organizing a Saved Clip into Private Collections */}
+      <dialog
+        ref={assignDialogRef}
+        aria-labelledby={assignDialogTitleId}
+        {...({ closedby: "any" } as Record<string, string>)}
+        className="m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl bg-surface-container-lowest text-on-surface p-5 shadow-xl border border-surface-container"
+      >
+        {assigningClip && (
+          <div className="flex flex-col gap-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h1
+                  id={assignDialogTitleId}
+                  className="text-base font-bold text-on-surface"
+                >
+                  Save to Collection
+                </h1>
+                <p className="text-xs text-on-surface-variant line-clamp-1 mt-0.5">
+                  {assigningClip.title} • {assigningClip.scholar_name}
+                </p>
               </div>
               <button
                 type="button"
-                className="text-xs leading-4 text-primary-dark font-semibold hover:underline cursor-pointer"
+                onClick={() => assignDialogRef.current?.close()}
+                aria-label="Close collection dialog"
+                className="w-8 h-8 rounded-full bg-surface-container-low text-on-surface-variant hover:text-on-surface flex items-center justify-center cursor-pointer"
               >
-                Manage
+                <MaterialIcon name="close" className="text-lg" />
               </button>
             </div>
 
-            {/* Edge-to-edge Instagram 3-column media grid */}
-            {filteredReels.length === 0 ? (
-              <div className="px-4 py-2">
-                <EmptyState
-                  icon="bookmark"
-                  title="No saved clips match your search"
-                  description="Clear your search query or explore the Home Feed to bookmark beneficial reminders."
-                  actionLabel="Clear Search"
-                  onAction={() => {
-                    setSearchQuery("");
-                    setActiveFilter("all");
-                  }}
+            {collections.length === 0 ? (
+              <div className="rounded-xl bg-surface-container-low p-4 text-center flex flex-col items-center gap-2">
+                <MaterialIcon
+                  name="folder"
+                  className="text-2xl text-primary-dark"
                 />
+                <p className="text-xs text-on-surface-variant">
+                  You don&apos;t have any collections yet. Create one to group
+                  your saved clips.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    assignDialogRef.current?.close();
+                    setShowNewModal(true);
+                  }}
+                  className="mt-1 px-4 py-1.5 rounded-full bg-primary-dark text-on-primary text-xs font-semibold cursor-pointer"
+                >
+                  + Create Collection
+                </button>
               </div>
             ) : (
-              <div className="grid grid-cols-3 gap-0.5 bg-surface-variant/30">
-                {filteredReels.map((item) => (
-                <Link
-                  href="/feed"
-                  key={item.id}
-                  className="relative aspect-9/16 bg-surface-container overflow-hidden group cursor-pointer"
-                >
-                  <img
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                    alt={item.alt}
-                    src={item.imageUrl}
-                  />
-                  <div className="absolute inset-0 bg-linear-to-t from-black/80 via-transparent to-black/20 pointer-events-none" />
-                  <div className="absolute top-2 right-2 text-white drop-shadow-xs">
-                    <MaterialIcon name={item.topRightIcon} className="text-lg" />
-                  </div>
-                  <div className="absolute bottom-2 inset-x-2 text-white">
-                    <p className="text-[11px] font-semibold leading-tight line-clamp-2">
-                      {item.title}
-                    </p>
-                    <div className="flex items-center gap-1 mt-1 text-[10px] text-white/80">
-                      <MaterialIcon name={item.metaIcon} className="text-xs" />
-                      <span>{item.metaLabel}</span>
-                    </div>
-                  </div>
-                </Link>
-              ))}
+              <div className="flex flex-col gap-2 max-h-60 overflow-y-auto">
+                {collections.map((col) => {
+                  const isAssigned = Boolean(
+                    assigningClip.collection_ids?.includes(col.id)
+                  );
+                  return (
+                    <button
+                      key={col.id}
+                      type="button"
+                      disabled={toggleClipInCollectionMutation.isPending}
+                      onClick={() =>
+                        toggleClipInCollectionMutation.mutate({
+                          collectionId: col.id,
+                          clipId: assigningClip.id,
+                        })
+                      }
+                      className={`w-full px-3.5 py-2.5 rounded-xl flex items-center justify-between text-left transition-colors cursor-pointer ${
+                        isAssigned
+                          ? "bg-primary-fixed/40 border border-primary-dark/30"
+                          : "bg-surface-container-low hover:bg-surface-container"
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <MaterialIcon
+                          name="folder"
+                          filled={isAssigned}
+                          className="text-lg text-primary-dark shrink-0"
+                        />
+                        <div className="flex flex-col min-w-0">
+                          <span className="text-xs font-semibold text-on-surface truncate">
+                            {col.title}
+                          </span>
+                          <span className="text-[11px] text-on-surface-variant">
+                            {col.clips_count}{" "}
+                            {col.clips_count === 1 ? "clip" : "clips"}
+                          </span>
+                        </div>
+                      </div>
+                      <MaterialIcon
+                        name={isAssigned ? "check_circle" : "add"}
+                        className={`text-lg shrink-0 ${
+                          isAssigned
+                            ? "text-primary-dark"
+                            : "text-on-surface-variant"
+                        }`}
+                      />
+                    </button>
+                  );
+                })}
               </div>
             )}
+
+            <div className="flex items-center justify-between pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  assignDialogRef.current?.close();
+                  setShowNewModal(true);
+                }}
+                className="text-xs font-semibold text-primary-dark hover:underline cursor-pointer"
+              >
+                + New Collection
+              </button>
+              <form method="dialog">
+                <button
+                  type="submit"
+                  autoFocus
+                  className="px-4 py-1.5 rounded-full bg-primary-dark text-on-primary text-xs font-semibold cursor-pointer"
+                >
+                  Done
+                </button>
+              </form>
+            </div>
           </div>
-        </div>
-      </main>
+        )}
+      </dialog>
 
       <BottomNav activeTab="saved" />
     </div>

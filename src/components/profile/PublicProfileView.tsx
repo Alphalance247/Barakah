@@ -1,263 +1,82 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BottomNav } from "@/components/layout/BottomNav";
 import { MaterialIcon } from "@/components/common/MaterialIcon";
-import { isUserAuthenticated } from "@/lib/apiClient";
+import { UserAvatarButton } from "@/components/common/UserAvatarButton";
+import {
+  CardSkeletonGrid,
+  EmptyState,
+  ErrorState,
+} from "@/components/common/UIStates";
+import { apiRequest, isUserAuthenticated } from "@/lib/apiClient";
+import { resolveCdnMediaUrl } from "@/lib/cdnUrl";
 
-export interface PublicCreatorProfileData {
+export interface CreatorMediaItem {
+  id: string;
+  format_tab: "lectures" | "reels" | "posts";
+  topic_tag: string;
+  title: string;
+  caption: string;
+  speaker_citation?: string;
+  duration: string;
+  duration_seconds: number;
+  views: string;
+  views_count: number;
+  likes_count: number;
+  image_url: string;
+  video_url: string;
+  created_at_iso: string;
+}
+
+export interface PublicCreatorApiResponse {
   slug: string;
   name: string;
   handle: string;
-  badgeTitle: string;
+  badge_title: string;
+  is_verified_creator: boolean;
+  is_self: boolean;
   specialty: string;
   institution: string;
   avatar: string;
-  avatarAlt: string;
-  bioPrefix: string;
-  bioHighlight: string;
-  bioSuffix: string;
+  bio: string;
+  uploads_count: number;
   followers: string;
-  lecturesCount: number;
-  barakahViews: string;
-  tabCounts: {
-    lectures: number;
-    shortReminders: number;
-    series: number;
-  };
+  followers_count: number;
+  following: string;
+  following_count: number;
+  lectures_count: number;
+  reels_count: number;
+  posts_count: number;
+  topics: string[];
+  is_following: boolean;
+  alerts_on: boolean;
+  items: CreatorMediaItem[];
 }
-
-export const PUBLIC_CREATORS: Record<string, PublicCreatorProfileData> = {
-  "dr-omar-farooq": {
-    slug: "dr-omar-farooq",
-    name: "Dr. Omar Farooq",
-    handle: "@dromarfarooq",
-    badgeTitle: "Verified Scholar",
-    specialty: "Quranic Studies",
-    institution: "Al-Azhar University • Yaqeen Alum",
-    avatar:
-      "https://lh3.googleusercontent.com/aida-public/AB6AXuDQJjRkz_bGa6CkvIUG9qyKhajX0bv0rjmA8KWgedodUDI85TBlXVzTqeO0hfZ6aP5WCfujmuZEsMKBx3ScuENphqEfScl3CuUDFzBZjSCwBXFSWNPdvoGdPC3MVmIjbytZwevzbJ0G-iawZQzhR4qNpfYKcCJZa6DToXf86pJTYgsbEUOsfoDa-rsJlTAH1EYxTlRhjncyIEjbdlIhI_4l-m7viwha76CcKCNKBag",
-    avatarAlt:
-      "Warm studio portrait of Dr. Omar Farooq, an approachable scholarly Islamic teacher",
-    bioPrefix: "Sharing daily reminders on purifying the heart (",
-    bioHighlight: "Tazkiyah",
-    bioSuffix:
-      "), Seerah insights, and nurturing mindful family homes. Guided by verified authentic sources.",
-    followers: "34.8k",
-    lecturesCount: 142,
-    barakahViews: "4.2M",
-    tabCounts: {
-      lectures: 42,
-      shortReminders: 84,
-      series: 6,
-    },
-  },
-  "sh-omar-sulaiman": {
-    slug: "sh-omar-sulaiman",
-    name: "Sh. Omar Sulaiman",
-    handle: "@omarsulaiman",
-    badgeTitle: "Verified Scholar",
-    specialty: "Seerah & Spirituality",
-    institution: "Yaqeen Institute • Founder",
-    avatar:
-      "https://lh3.googleusercontent.com/aida-public/AB6AXuDTjBYUNCtw6WFjawNCFE3YA3Vc-TqmysjuMM4ewsZVd_5ERBfPb4_8KGyeo4X_oeGpuIUGfjkJeqdNy6y5txGanG6eTcLYmK3EUzGEo_pWOuw9-sEJeUDzs1hC6JxA6g171cBYo8YCU88GkA41M4LkkeF3xVXGCwBW6q6eHQqogo8qtKy9fXVW0pkWkZ2BRprBgQungDCiaIgpP4VLOYdsGmC3V9GcmUV5dKDNmGI",
-    avatarAlt: "Portrait of Sh. Omar Sulaiman",
-    bioPrefix: "Reflections on the ",
-    bioHighlight: "Prophetic Sunnah",
-    bioSuffix:
-      ", spiritual anchors for Fajr, and building sincere hearts connected to the Akhirah.",
-    followers: "89.4k",
-    lecturesCount: 215,
-    barakahViews: "9.8M",
-    tabCounts: {
-      lectures: 68,
-      shortReminders: 135,
-      series: 12,
-    },
-  },
-  "ustadh-bilal-ismail": {
-    slug: "ustadh-bilal-ismail",
-    name: "Ustadh Bilal Ismail",
-    handle: "@bilalismail",
-    badgeTitle: "Verified Scholar",
-    specialty: "Fiqh & Salah",
-    institution: "AlKauthar Institute • Islamic University of Madinah",
-    avatar:
-      "https://lh3.googleusercontent.com/aida-public/AB6AXuCPYoKOKjG5dXlYYIr9sS6TQKSgFzdvaVx6MFKwKvD7g86Eo_ruS3W6OkcmEQYDqRWXJHMq3k9SjuB2YacENIJD6ugSRn0vNexCipfHHexs6JbyCYoSU0s3qcbZvxkEL9edtG9qy3KDbQf3yJAwOL9FhqcQl8ppQIXKJVNFmMbhw8Ckv7JjT2v_FGiCHsYD5bPfZql03b6AvOvl1bkV0trJgljdBohVT4cq3WH7kCs",
-    avatarAlt: "Portrait of Ustadh Bilal Ismail",
-    bioPrefix: "Practical reminders on cultivating ",
-    bioHighlight: "Khushu in Salah",
-    bioSuffix:
-      ", understanding Fiqh of worship, and strengthening daily remembrance.",
-    followers: "41.2k",
-    lecturesCount: 96,
-    barakahViews: "3.1M",
-    tabCounts: {
-      lectures: 34,
-      shortReminders: 54,
-      series: 8,
-    },
-  },
-  "dr-haifaa-younis": {
-    slug: "dr-haifaa-younis",
-    name: "Dr. Haifaa Younis",
-    handle: "@drhaifaayounis",
-    badgeTitle: "Verified Scholar",
-    specialty: "Tazkiyah & Heart",
-    institution: "Jannah Institute • Founder",
-    avatar:
-      "https://lh3.googleusercontent.com/aida-public/AB6AXuAUVZ1yV-YnUDCIkcV4hGZuqN4kcpf6vfBFWYsju7DaMS7tPi6-un16tmITRwelSCSNpwoS3yGfHv-vLFlmlPFmGRINvdiETfK7WYuECLzlajpNBpederD_gxOYC-UDwZc1oHyB5xUnmO2GWTjSsKOnY-rStSF8o27PtwKRSMXp0vLZu4AP0UwgUt72G_rbiUateQi6JqFQX5AYoQ8J8K_TKUnWGBp49_YSWAu4sDc",
-    avatarAlt: "Portrait of Dr. Haifaa Younis",
-    bioPrefix: "Deepening love for Allah through ",
-    bioHighlight: "Tazkiyah al-Nafs",
-    bioSuffix:
-      ", Quranic contemplation, and finding mercy inside every trial.",
-    followers: "64.5k",
-    lecturesCount: 128,
-    barakahViews: "5.7M",
-    tabCounts: {
-      lectures: 48,
-      shortReminders: 71,
-      series: 9,
-    },
-  },
-  "mufti-menk": {
-    slug: "mufti-menk",
-    name: "Mufti Menk",
-    handle: "@muftimenk",
-    badgeTitle: "Verified Scholar",
-    specialty: "Character & Duas",
-    institution: "Sacred Footsteps • Global Educator",
-    avatar:
-      "https://lh3.googleusercontent.com/aida-public/AB6AXuDM8mtQAYO72OlO8kU-3oZuJgE78x53HMcm9eXfDd1bn221F3WFRdoUn2H2aX6-MKTgRit_zIO6Upet7AW-sSdlzIC6sbUansBguqEoG2Ogc_Ij57m62NmeWeGVKD4Si7Ja7nAPQX94vywpkK3wDKDnoZVl1Z-wt5-zQFocVnByQ6SgZGyFo_9gkEJjYMU4FWtU_3VQCcmt0HGQ-LhsYqHDwDsZPRfrrjc3VQQZmos",
-    avatarAlt: "Portrait of Mufti Menk",
-    bioPrefix: "Encouraging kindness, ",
-    bioHighlight: "Daily Gratitude",
-    bioSuffix:
-      ", and upright prophetic character for families and youth worldwide.",
-    followers: "142.0k",
-    lecturesCount: 310,
-    barakahViews: "14.6M",
-    tabCounts: {
-      lectures: 95,
-      shortReminders: 197,
-      series: 18,
-    },
-  },
-  "ustadh-nouman-ali-khan": {
-    slug: "ustadh-nouman-ali-khan",
-    name: "Ustadh Nouman Ali Khan",
-    handle: "@noumanalikhan",
-    badgeTitle: "Verified Scholar",
-    specialty: "Quran & Arabic",
-    institution: "Bayyinah Institute • Founder",
-    avatar:
-      "https://lh3.googleusercontent.com/aida-public/AB6AXuDTjBYUNCtw6WFjawNCFE3YA3Vc-TqmysjuMM4ewsZVd_5ERBfPb4_8KGyeo4X_oeGpuIUGfjkJeqdNy6y5txGanG6eTcLYmK3EUzGEo_pWOuw9-sEJeUDzs1hC6JxA6g171cBYo8YCU88GkA41M4LkkeF3xVXGCwBW6q6eHQqogo8qtKy9fXVW0pkWkZ2BRprBgQungDCiaIgpP4VLOYdsGmC3V9GcmUV5dKDNmGI",
-    avatarAlt: "Portrait of Ustadh Nouman Ali Khan",
-    bioPrefix: "Uncovering the linguistic beauty and ",
-    bioHighlight: "Tadabbur of the Quran",
-    bioSuffix: " so every believer can connect deeply with Allah's words.",
-    followers: "118.3k",
-    lecturesCount: 264,
-    barakahViews: "11.2M",
-    tabCounts: {
-      lectures: 88,
-      shortReminders: 162,
-      series: 14,
-    },
-  },
-};
 
 export function resolveCreatorSlug(nameOrSlug?: string): string {
-  if (!nameOrSlug) return "dr-omar-farooq";
-  const normalized = nameOrSlug.toLowerCase();
-  if (PUBLIC_CREATORS[normalized]) return normalized;
-  if (normalized.includes("omar farooq")) return "dr-omar-farooq";
-  if (normalized.includes("omar sulaiman") || normalized.includes("omar suleiman"))
-    return "sh-omar-sulaiman";
-  if (normalized.includes("bilal")) return "ustadh-bilal-ismail";
-  if (normalized.includes("haifaa")) return "dr-haifaa-younis";
-  if (normalized.includes("menk")) return "mufti-menk";
-  if (normalized.includes("nouman")) return "ustadh-nouman-ali-khan";
-  return "dr-omar-farooq";
+  if (!nameOrSlug) return "almashood";
+  const cleaned = nameOrSlug
+    .trim()
+    .replace(/^@+/, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return cleaned || "almashood";
 }
 
-interface PublicMediaItem {
-  id: string;
-  categoryTab: "lectures" | "short-reminders" | "series";
-  focusTopic: "All Topics" | "Tadabbur" | "Heart & Soul" | "Family";
-  topicTag: string;
-  duration: string;
-  views: string;
-  title: string;
-  subtitle: string;
-  imageUrl: string;
-  alt: string;
+function formatCompactCount(num: number): string {
+  if (num >= 1_000_000) {
+    return `${(num / 1_000_000).toFixed(1).replace(".0", "")}M`;
+  }
+  if (num >= 1_000) {
+    return `${(num / 1_000).toFixed(1).replace(".0", "")}k`;
+  }
+  return String(num);
 }
-
-const PUBLIC_CREATOR_MEDIA: PublicMediaItem[] = [
-  {
-    id: "pcm-1",
-    categoryTab: "lectures",
-    focusTopic: "Tadabbur",
-    topicTag: "Tafsir",
-    duration: "04:15",
-    views: "28.4k",
-    title: "Surah Ad-Duha: When Allah Whispers 'You Are Not Forsaken'",
-    subtitle: "Surah 93 • 3 days ago",
-    imageUrl:
-      "https://lh3.googleusercontent.com/aida-public/AB6AXuAcrdudp7Tl7C8qQ33MMe7xDPl_V_2oZM-FfcEOp-bWJ_9HEQeA-dClQZluewDnAbEHFCEePDT3i6poxbgozZ_XDvctXhRam4a3QBCOwEFfqALEuAjbIcpa5RlDAcG-pEmTdTxhFtzjjgg9-LVcz8ZD0O1axBHsm1ecSnizHNfnJyWqkUIbIdyx7fP1t-2hTF8uM1KtyeujJEANc9fuAKaUtM64th_ZTxNNccR0Gf0",
-    alt: "Cinematic still of an open wooden Quran stand with gold illuminated script in a quiet moss-green courtyard sanctuary",
-  },
-  {
-    id: "pcm-2",
-    categoryTab: "short-reminders",
-    focusTopic: "Heart & Soul",
-    topicTag: "Adhkar",
-    duration: "01:30",
-    views: "41.2k",
-    title: "3 Morning Duas That Guard the Solitude of Your Heart",
-    subtitle: "Sunnah • 1 week ago",
-    imageUrl:
-      "https://lh3.googleusercontent.com/aida-public/AB6AXuDJMvMEuSZMYd5akOWdsMEeb5QyL-1hl2pUhuknX4-erNUcHV1GRQFEpAqdZ4xbjhpPjytJsf5A8AfO3S5tTlD1EmrFNKSE3VUlhyi7gS4NMacyxrQ7TSbqpld-r9jWDtKa6YS6Hoib0JfgAkFaqCf_cIxQI5aH56PKX6BRX4WkKYKh2enzH_LPq-SY2re0Bs0RZpgk8E_lQNOlZ1DugiFMGBaJaoGCiJkrU66OYwI",
-    alt: "Serene interior of an Andalusian prayer hall with intricate geometric archways",
-  },
-  {
-    id: "pcm-3",
-    categoryTab: "lectures",
-    focusTopic: "Heart & Soul",
-    topicTag: "Spiritual Purity",
-    duration: "06:40",
-    views: "62.9k",
-    title: "The Medicine of Silence: Healing the Restless Mind",
-    subtitle: "Tazkiyah • 2 weeks ago",
-    imageUrl:
-      "https://lh3.googleusercontent.com/aida-public/AB6AXuAsP_x-t0XBbjPHfqSKchzr9sT0eFtfRKujZJHl5Aq0XnDj5F4hXr3MNcOol099jmR3k2j7GxXQL0wcvx4_tEJ-XGkPjYwyCFiSjsHPF9orEnP2zMIbOTPXYMkZiK3FUeXgDIVon70RWm6jGtpHPls0-gLHjt1vmf6ian7XtpsvQdU-coDxptMvFbgU5L-No3hK6X9Ku17C23EPImCURmLOsksIrHXrRXj68rWdEvk",
-    alt: "Close up of a tranquil reflective water courtyard pool in a historic Islamic garden in Fez",
-  },
-  {
-    id: "pcm-4",
-    categoryTab: "series",
-    focusTopic: "Family",
-    topicTag: "Family",
-    duration: "02:18",
-    views: "19.7k",
-    title: "The Prophet's Kindness to Children: Daily Sunnahs",
-    subtitle: "Seerah • 3 weeks ago",
-    imageUrl:
-      "https://lh3.googleusercontent.com/aida-public/AB6AXuC_-Zy6Dm7N7BRq2HJPLDQZ63Y9BeKpVPiC7HHx8S34OSxUxePCv_mcs3NI8Muxemuj7mPv-f8Q1RwaOrb-hsrxa0soKLHMrS6Gov2ds1S6gWjCbXloIO4GxdKi1Txln6DNIemYpfkV9eV68313LJSfZUC4OzSpt5AacjB5ZpZ7ts6w4d15dQ8hbdsUYSO5Inso_wnALd2S57cbvfgQMXQ7q4Un9wMCyqI1FXA_Lu8",
-    alt: "Minimalist architectural arches framing a soft clear desert dawn sky",
-  },
-];
-
-const FOCUS_CHIPS = [
-  "All Topics",
-  "Tadabbur",
-  "Heart & Soul",
-  "Family",
-] as const;
 
 interface PublicProfileViewProps {
   handle?: string;
@@ -265,16 +84,17 @@ interface PublicProfileViewProps {
 
 export function PublicProfileView({ handle }: PublicProfileViewProps) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const slug = resolveCreatorSlug(handle);
-  const creator = PUBLIC_CREATORS[slug] ?? PUBLIC_CREATORS["dr-omar-farooq"];
+  const hasInitializedTabRef = useRef(false);
 
   const [isFollowing, setIsFollowing] = useState(false);
   const [alertsOn, setAlertsOn] = useState(false);
+  const [followersCount, setFollowersCount] = useState(0);
   const [activeCategoryTab, setActiveCategoryTab] = useState<
-    "lectures" | "short-reminders" | "series"
+    "lectures" | "reels" | "posts" | "all"
   >("lectures");
-  const [activeFocus, setActiveFocus] =
-    useState<(typeof FOCUS_CHIPS)[number]>("All Topics");
+  const [activeTopic, setActiveTopic] = useState<string>("All Topics");
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   const triggerToast = (msg: string) => {
@@ -282,15 +102,114 @@ export function PublicProfileView({ handle }: PublicProfileViewProps) {
     setTimeout(() => setToastMsg(null), 2600);
   };
 
-  const filteredMedia = PUBLIC_CREATOR_MEDIA.filter((item) => {
-    const matchesFocus =
-      activeFocus === "All Topics" || item.focusTopic === activeFocus;
-    return matchesFocus;
+  useEffect(() => {
+    hasInitializedTabRef.current = false;
+    setActiveTopic("All Topics");
+  }, [slug]);
+
+  // Live creator profile fetch against Django `/api/v1/profiles/creators/{slug}`
+  const creatorQuery = useQuery<PublicCreatorApiResponse>({
+    queryKey: ["public-creator", slug],
+    queryFn: () =>
+      apiRequest<PublicCreatorApiResponse>(`/profiles/creators/${slug}`, {
+        method: "GET",
+      }),
   });
+
+  useEffect(() => {
+    const data = creatorQuery.data;
+    if (!data) return;
+
+    setIsFollowing(data.is_following);
+    setAlertsOn(data.alerts_on);
+    setFollowersCount(data.followers_count);
+
+    // Keep `Lectures` as the 1st tab in the bar; if the user has 0 long-form lectures
+    // so far, highlight their first populated format (`reels` or `posts`) on initial load
+    if (!hasInitializedTabRef.current) {
+      hasInitializedTabRef.current = true;
+      if (data.lectures_count > 0) {
+        setActiveCategoryTab("lectures");
+      } else if (data.reels_count > 0) {
+        setActiveCategoryTab("reels");
+      } else if (data.posts_count > 0) {
+        setActiveCategoryTab("posts");
+      } else {
+        setActiveCategoryTab("lectures");
+      }
+    }
+  }, [creatorQuery.data]);
+
+  const followMutation = useMutation({
+    mutationFn: (action: "toggle_follow" | "toggle_alerts") =>
+      apiRequest<{
+        status: string;
+        creator: string;
+        is_following: boolean;
+        alerts_on: boolean;
+        followers_count: number;
+      }>(`/profiles/creators/${slug}/follow`, {
+        method: "POST",
+        params: { action },
+      }),
+    onSuccess: (res) => {
+      setIsFollowing(res.is_following);
+      setAlertsOn(res.alerts_on);
+      if (typeof res.followers_count === "number") {
+        setFollowersCount(res.followers_count);
+      }
+      queryClient.invalidateQueries({ queryKey: ["my-profile"] });
+      queryClient.invalidateQueries({ queryKey: ["home-feed", "following"] });
+      queryClient.invalidateQueries({ queryKey: ["public-creator", slug] });
+    },
+    onError: (err) => {
+      triggerToast(
+        err instanceof Error ? err.message : "Could not update follow status"
+      );
+    },
+  });
+
+  const handleShareProfile = async () => {
+    const shareUrl =
+      typeof window !== "undefined"
+        ? window.location.href
+        : `/creator/${slug}`;
+    if (typeof navigator !== "undefined" && navigator.share) {
+      try {
+        await navigator.share({
+          title: `${creatorQuery.data?.name || slug} on Barakah`,
+          url: shareUrl,
+        });
+        return;
+      } catch {
+        // Fallback to clipboard
+      }
+    }
+    if (typeof navigator !== "undefined" && navigator.clipboard) {
+      await navigator.clipboard.writeText(shareUrl);
+      triggerToast("Profile link copied to clipboard");
+    }
+  };
+
+  const creator = creatorQuery.data;
+  const allItems = creator?.items ?? [];
+  const filteredItems = allItems.filter((item) => {
+    const matchesTab =
+      activeCategoryTab === "all" || item.format_tab === activeCategoryTab;
+    const matchesTopic =
+      activeTopic === "All Topics" || item.topic_tag === activeTopic;
+    return matchesTab && matchesTopic;
+  });
+
+  const creatorInitial =
+    (creator?.name || slug).trim().charAt(0).toUpperCase() || "B";
+  const topicChips = creator?.topics?.length
+    ? ["All Topics", ...creator.topics]
+    : [];
 
   return (
     <div className="min-h-screen flex flex-col bg-surface text-on-surface">
-      {/* Top App Header per Stitch */}
+      {/* Top App Header */}
       <header className="fixed top-0 inset-x-0 z-50 bg-surface/85 backdrop-blur-xl shadow-[0_1px_12px_rgba(15,30,27,0.03)]">
         <div className="h-16 px-4 max-w-120 mx-auto flex items-center justify-between">
           <Link href="/feed" className="flex items-center gap-2">
@@ -304,16 +223,10 @@ export function PublicProfileView({ handle }: PublicProfileViewProps) {
             </span>
           </Link>
           <div className="flex items-center gap-2">
-            <h1 className="text-sm leading-5 text-on-surface font-semibold">
-              Profile
-            </h1>
-            <Link
-              href="/profile"
-              aria-label="Account Settings"
-              className="w-9 h-9 rounded-full bg-surface-container-low text-on-surface-variant hover:text-primary-dark flex items-center justify-center transition-colors"
-            >
-              <MaterialIcon name="settings" className="text-xl" />
-            </Link>
+            <span className="text-sm leading-5 text-on-surface font-semibold">
+              Creator Profile
+            </span>
+            <UserAvatarButton variant="light" />
           </div>
         </div>
       </header>
@@ -327,8 +240,8 @@ export function PublicProfileView({ handle }: PublicProfileViewProps) {
 
       <main className="flex-1 flex flex-col relative w-full max-w-120 mx-auto pt-16 pb-24 bg-surface">
         <div className="flex flex-col w-full pb-8">
-          {/* Top Profile Sub-Navigation Bar */}
-          <div className="px-4 pt-1 pb-2 flex items-center justify-between">
+          {/* Top Sub-Navigation Bar */}
+          <div className="px-4 pt-2 pb-2 flex items-center justify-between">
             <button
               aria-label="Go back"
               onClick={() => router.back()}
@@ -337,374 +250,508 @@ export function PublicProfileView({ handle }: PublicProfileViewProps) {
             >
               <MaterialIcon name="arrow_back" className="text-[22px]" />
             </button>
-            <div className="flex flex-col items-center">
-              <span className="text-lg leading-6 font-semibold text-on-surface tracking-tight">
-                {creator.name}
+            <div className="flex flex-col items-center min-w-0 px-2">
+              <span className="text-base leading-6 font-semibold text-on-surface tracking-tight truncate">
+                {creator ? creator.name : `@${slug}`}
               </span>
               <span className="text-[11px] leading-3.5 text-on-surface-variant font-medium">
-                {creator.handle}
+                {creator ? creator.handle : ""}
               </span>
             </div>
-            <div className="flex items-center gap-1">
-              <button
-                aria-label="Share Creator Profile"
-                onClick={() =>
-                  triggerToast(`Shared ${creator.name}'s profile link`)
-                }
-                className="w-10 h-10 rounded-full bg-surface-container-low text-on-surface-variant hover:text-primary-dark active:scale-95 transition-all flex items-center justify-center cursor-pointer"
-                type="button"
-              >
-                <MaterialIcon name="ios_share" className="text-xl" />
-              </button>
-              <button
-                aria-label="More options"
-                onClick={() =>
-                  triggerToast("Verified scholar profile • Authentic sources")
-                }
-                className="w-10 h-10 rounded-full bg-surface-container-low text-on-surface-variant hover:text-primary-dark active:scale-95 transition-all flex items-center justify-center cursor-pointer"
-                type="button"
-              >
-                <MaterialIcon name="more_horiz" className="text-xl" />
-              </button>
-            </div>
-          </div>
-
-          {/* Profile Hero & Identity Card */}
-          <div className="px-4 mt-1">
-            <div className="bg-surface-container-lowest rounded-xl p-4 shadow-2xs flex flex-col gap-4 relative overflow-hidden">
-              {/* Decorative ambient corner glow */}
-              <div className="absolute -top-12 -right-12 w-36 h-36 bg-primary-fixed/20 rounded-full blur-2xl pointer-events-none" />
-
-              {/* Avatar & Institution Strip */}
-              <div className="flex items-start gap-4 relative">
-                <div className="relative shrink-0">
-                  <div className="w-20 h-20 rounded-full overflow-hidden p-0.5 bg-linear-to-tr from-secondary to-primary-container shadow-md">
-                    <img
-                      className="w-full h-full object-cover rounded-full"
-                      alt={creator.avatarAlt}
-                      src={creator.avatar}
-                    />
-                  </div>
-                  {/* Verified Badge */}
-                  <div className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-secondary text-surface-container-lowest flex items-center justify-center shadow-md">
-                    <MaterialIcon name="verified" className="text-[15px]"
-                      style={{ fontVariationSettings: "'FILL' 1" }}
-                     />
-                  </div>
-                </div>
-
-                <div className="flex flex-col min-w-0 pt-0.5">
-                  <div className="flex items-center gap-1 flex-wrap">
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-container text-primary-dark text-[11px] leading-3.5 font-semibold">
-                      <MaterialIcon name="auto_awesome" className="text-[13px] text-secondary"
-                        style={{ fontVariationSettings: "'FILL' 1" }}
-                       />
-                      {creator.badgeTitle}
-                    </span>
-                    <span className="text-[11px] leading-3.5 text-on-surface-variant">
-                      • {creator.specialty}
-                    </span>
-                  </div>
-
-                  <h2 className="text-xl leading-7 font-semibold text-on-surface mt-1 truncate">
-                    {creator.name}
-                  </h2>
-
-                  <div className="flex items-center gap-1.5 text-on-surface-variant mt-0.5">
-                    <MaterialIcon name="school" className="text-base text-primary-dark shrink-0" />
-                    <span className="text-xs leading-4 font-medium truncate">
-                      {creator.institution}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Bio Statement */}
-              <p className="text-sm text-on-surface-variant leading-relaxed">
-                {creator.bioPrefix}
-                <span className="text-primary-dark font-medium">
-                  {creator.bioHighlight}
-                </span>
-                {creator.bioSuffix}
-              </p>
-
-              {/* Stats Bar (Bento Strip) */}
-              <div className="grid grid-cols-3 gap-1 py-1 px-1 bg-surface-container-low rounded-lg text-center">
-                <div className="flex flex-col items-center justify-center p-1">
-                  <span className="text-lg leading-6 text-primary-dark font-bold">
-                    {creator.followers}
-                  </span>
-                  <span className="text-[11px] leading-3.5 text-on-surface-variant">
-                    Followers
-                  </span>
-                </div>
-                <div className="flex flex-col items-center justify-center p-1">
-                  <span className="text-lg leading-6 text-primary-dark font-bold">
-                    {creator.lecturesCount}
-                  </span>
-                  <span className="text-[11px] leading-3.5 text-on-surface-variant">
-                    Lectures
-                  </span>
-                </div>
-                <div className="flex flex-col items-center justify-center p-1">
-                  <div className="flex items-center gap-0.5">
-                    <span className="text-lg leading-6 text-secondary font-bold">
-                      {creator.barakahViews}
-                    </span>
-                  </div>
-                  <span className="text-[11px] leading-3.5 text-on-surface-variant">
-                    Barakah Views
-                  </span>
-                </div>
-              </div>
-
-              {/* CTA Action Row (Guests are redirected to Log In on Follow / Bell) */}
-              <div className="flex items-center gap-1.5 mt-0.5">
-                <button
-                  onClick={() => {
-                    if (!isUserAuthenticated()) {
-                      router.push(
-                        `/auth?mode=login&next=${encodeURIComponent(
-                          `/creator/${slug}`
-                        )}`
-                      );
-                      return;
-                    }
-                    setIsFollowing((prev) => !prev);
-                    triggerToast(
-                      !isFollowing
-                        ? `Following ${creator.name}`
-                        : `Unfollowed ${creator.name}`
-                    );
-                  }}
-                  className={`flex-1 h-11 px-4 rounded-full text-sm leading-5 font-semibold flex items-center justify-center gap-2 shadow-2xs active:scale-[0.98] transition-all cursor-pointer ${
-                    isFollowing
-                      ? "bg-surface-container text-primary-dark"
-                      : "bg-primary-container text-on-primary"
-                  }`}
-                  type="button"
-                >
-                  <MaterialIcon
-                    name={isFollowing ? "check" : "add"}
-                    className="text-lg"
-                  />
-                  <span>{isFollowing ? "Following" : "Follow"}</span>
-                </button>
-
-                <button
-                  aria-label="Toggle lecture reminders"
-                  onClick={() => {
-                    if (!isUserAuthenticated()) {
-                      router.push(
-                        `/auth?mode=login&next=${encodeURIComponent(
-                          `/creator/${slug}`
-                        )}`
-                      );
-                      return;
-                    }
-                    setAlertsOn((prev) => !prev);
-                    triggerToast(
-                      !alertsOn
-                        ? `Lecture notifications enabled for ${creator.name}`
-                        : "Lecture notifications muted"
-                    );
-                  }}
-                  className={`w-11 h-11 shrink-0 rounded-full bg-surface-container hover:text-primary-dark active:scale-95 transition-all flex items-center justify-center cursor-pointer ${
-                    alertsOn ? "text-secondary" : "text-on-surface-variant"
-                  }`}
-                  type="button"
-                >
-                  <MaterialIcon name={alertsOn ? "notifications_active" : "notifications_none"} className="text-xl"
-                    style={{
-                      fontVariationSettings: alertsOn ? "'FILL' 1" : "'FILL' 0",
-                    }}
-                   />
-                </button>
-
-                <button
-                  aria-label="Gift or share reflection link"
-                  onClick={() =>
-                    triggerToast("Beneficial reflection link copied to share")
-                  }
-                  className="w-11 h-11 shrink-0 rounded-full bg-surface-container text-on-surface-variant hover:text-primary-dark active:scale-95 transition-all flex items-center justify-center cursor-pointer"
-                  type="button"
-                >
-                  <MaterialIcon name="send_time_extension" className="text-xl" />
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Scholarly Authenticity Seal Banner */}
-          <div className="px-4 mt-2">
-            <div className="bg-surface-container-low/80 rounded-lg p-2.5 flex items-center gap-2">
-              <div className="w-7 h-7 rounded-full bg-primary-fixed flex items-center justify-center shrink-0">
-                <MaterialIcon name="menu_book" className="text-base text-primary-dark"
-                  style={{ fontVariationSettings: "'FILL' 1" }}
-                 />
-              </div>
-              <p className="text-[11px] leading-snug text-on-surface-variant">
-                All lectures verified for authentic Hadith citations &amp;
-                traditional scholarly alignment.
-              </p>
-            </div>
-          </div>
-
-          {/* Content Showcase Section */}
-          <div className="mt-4 flex flex-col">
-            {/* Category Tabs */}
-            <div
-              className="px-4 flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar"
-              role="tablist"
+            <button
+              aria-label="Share Creator Profile"
+              onClick={handleShareProfile}
+              className="w-10 h-10 rounded-full bg-surface-container-low text-on-surface-variant hover:text-primary-dark active:scale-95 transition-all flex items-center justify-center cursor-pointer"
+              type="button"
             >
-              <button
-                aria-selected={activeCategoryTab === "lectures"}
-                onClick={() => setActiveCategoryTab("lectures")}
-                className={`px-4 py-2 rounded-full text-xs leading-4 shrink-0 transition-all flex items-center gap-1.5 cursor-pointer ${
-                  activeCategoryTab === "lectures"
-                    ? "font-semibold bg-surface-container text-primary-container"
-                    : "font-medium bg-surface-container-lowest text-on-surface-variant hover:text-primary-dark"
-                }`}
-                role="tab"
-                type="button"
-              >
-                <MaterialIcon name="play_circle" className="text-[15px]"
-                  style={{
-                    fontVariationSettings:
-                      activeCategoryTab === "lectures"
-                        ? "'FILL' 1"
-                        : "'FILL' 0",
-                  }}
-                 />
-                Lectures ({creator.tabCounts.lectures})
-              </button>
+              <MaterialIcon name="ios_share" className="text-xl" />
+            </button>
+          </div>
 
-              <button
-                aria-selected={activeCategoryTab === "short-reminders"}
-                onClick={() => setActiveCategoryTab("short-reminders")}
-                className={`px-4 py-2 rounded-full text-xs leading-4 shrink-0 transition-all flex items-center gap-1.5 cursor-pointer ${
-                  activeCategoryTab === "short-reminders"
-                    ? "font-semibold bg-surface-container text-primary-container"
-                    : "font-medium bg-surface-container-lowest text-on-surface-variant hover:text-primary-dark"
-                }`}
-                role="tab"
-                type="button"
-              >
-                <MaterialIcon name="electric_bolt" className="text-[15px]"
-                  style={{
-                    fontVariationSettings:
-                      activeCategoryTab === "short-reminders"
-                        ? "'FILL' 1"
-                        : "'FILL' 0",
-                  }}
-                 />
-                Short Reminders ({creator.tabCounts.shortReminders})
-              </button>
-
-              <button
-                aria-selected={activeCategoryTab === "series"}
-                onClick={() => setActiveCategoryTab("series")}
-                className={`px-4 py-2 rounded-full text-xs leading-4 shrink-0 transition-all flex items-center gap-1.5 cursor-pointer ${
-                  activeCategoryTab === "series"
-                    ? "font-semibold bg-surface-container text-primary-container"
-                    : "font-medium bg-surface-container-lowest text-on-surface-variant hover:text-primary-dark"
-                }`}
-                role="tab"
-                type="button"
-              >
-                <MaterialIcon name="collections_bookmark" className="text-[15px]"
-                  style={{
-                    fontVariationSettings:
-                      activeCategoryTab === "series" ? "'FILL' 1" : "'FILL' 0",
-                  }}
-                 />
-                Series ({creator.tabCounts.series})
-              </button>
+          {creatorQuery.isLoading && (
+            <div className="px-4 pt-2 flex flex-col gap-4">
+              <div className="h-52 rounded-xl bg-surface-container-low animate-pulse" />
+              <CardSkeletonGrid count={4} columns={2} aspect="reel" />
             </div>
+          )}
 
-            {/* Active Filter Sub-chips */}
-            <div className="px-4 mt-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-              <span className="text-[11px] leading-3.5 text-on-surface-variant shrink-0 mr-1">
-                Focus:
-              </span>
-              {FOCUS_CHIPS.map((chip) => {
-                const isSelected = activeFocus === chip;
-                return (
-                  <button
-                    key={chip}
-                    type="button"
-                    onClick={() => setActiveFocus(chip)}
-                    className={`px-2.5 py-1 rounded-full text-[11px] leading-3.5 shrink-0 transition-colors cursor-pointer ${
-                      isSelected
-                        ? "bg-surface-container-high text-primary-dark font-semibold"
-                        : "bg-surface-container-lowest text-on-surface-variant hover:bg-surface-container"
-                    }`}
-                  >
-                    {chip}
-                  </button>
-                );
-              })}
+          {creatorQuery.isError && (
+            <div className="px-4 pt-6">
+              <ErrorState
+                title="Creator profile not found"
+                message={
+                  creatorQuery.error instanceof Error
+                    ? creatorQuery.error.message
+                    : `Could not load @${slug}'s profile.`
+                }
+                onRetry={() => creatorQuery.refetch()}
+              />
             </div>
+          )}
 
-            {/* 2-Column Responsive Media Grid */}
-            <div className="px-4 mt-2 grid grid-cols-2 gap-2">
-              {filteredMedia.map((card) => (
-                <Link
-                  href="/feed"
-                  key={card.id}
-                  className="bg-surface-container-lowest rounded-lg overflow-hidden shadow-2xs flex flex-col group cursor-pointer active:scale-[0.98] transition-transform"
-                >
-                  <div className="relative w-full aspect-9/13 bg-surface-container overflow-hidden">
-                    <img
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                      alt={card.alt}
-                      src={card.imageUrl}
-                    />
-                    <div className="absolute inset-0 bg-linear-to-t from-primary-dark/80 via-transparent to-black/20 pointer-events-none" />
-                    {/* Duration pill */}
-                    <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded-xs bg-inverse-surface/75 text-inverse-on-surface text-[11px] leading-3.5 backdrop-blur-xs">
-                      {card.duration}
-                    </span>
-                    {/* Topic Tag */}
-                    <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-surface-container-lowest/90 text-primary-dark text-[11px] leading-3.5 font-semibold backdrop-blur-xs">
-                      {card.topicTag}
-                    </span>
-                    {/* Views and Verified Overlay */}
-                    <div className="absolute bottom-2 inset-x-2 flex items-center justify-between text-on-primary">
-                      <div className="flex items-center gap-1 text-[11px] leading-3.5">
-                        <MaterialIcon name="visibility" className="text-sm" />
-                        {card.views}
+          {creator && (
+            <>
+              {/* Profile Hero & Uploader Identity Card */}
+              <div className="px-4 mt-1">
+                <div className="bg-surface-container-lowest rounded-xl p-4 shadow-2xs flex flex-col gap-4 relative overflow-hidden">
+                  <div className="absolute -top-12 -right-12 w-36 h-36 bg-primary-fixed/20 rounded-full blur-2xl pointer-events-none" />
+
+                  <div className="flex items-start gap-4 relative">
+                    <div className="relative shrink-0">
+                      <div className="w-20 h-20 rounded-full overflow-hidden p-0.5 bg-linear-to-tr from-secondary to-primary-container shadow-md">
+                        {creator.avatar ? (
+                          <img
+                            className="w-full h-full object-cover rounded-full"
+                            alt={creator.name}
+                            src={creator.avatar}
+                          />
+                        ) : (
+                          <div className="w-full h-full rounded-full bg-primary-container text-on-primary flex items-center justify-center text-2xl font-bold">
+                            {creatorInitial}
+                          </div>
+                        )}
                       </div>
-                      <MaterialIcon name="verified" className="text-base text-secondary-fixed"
-                        style={{ fontVariationSettings: "'FILL' 1" }}
-                       />
+                      {creator.is_verified_creator && (
+                        <div
+                          className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-secondary text-surface-container-lowest flex items-center justify-center shadow-md"
+                          title="Verified Creator"
+                        >
+                          <MaterialIcon
+                            name="verified"
+                            className="text-[15px]"
+                            style={{ fontVariationSettings: "'FILL' 1" }}
+                          />
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex flex-col min-w-0 pt-0.5 flex-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-container text-primary-dark text-[11px] leading-3.5 font-semibold">
+                          <MaterialIcon
+                            name={
+                              creator.is_verified_creator
+                                ? "verified_user"
+                                : "person"
+                            }
+                            className="text-[13px] text-primary-dark"
+                          />
+                          {creator.badge_title}
+                        </span>
+                        {creator.specialty && (
+                          <span className="text-[11px] leading-3.5 text-on-surface-variant">
+                            • {creator.specialty}
+                          </span>
+                        )}
+                      </div>
+
+                      <h1 className="text-xl leading-7 font-semibold text-on-surface mt-1 truncate">
+                        {creator.name}
+                      </h1>
+                      <span className="text-xs text-on-surface-variant">
+                        {creator.handle}
+                      </span>
+
+                      {creator.institution && (
+                        <div className="flex items-center gap-1.5 text-on-surface-variant mt-1">
+                          <MaterialIcon
+                            name="school"
+                            className="text-sm text-primary-dark shrink-0"
+                          />
+                          <span className="text-xs leading-4 font-medium truncate">
+                            {creator.institution}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   </div>
-                  <div className="p-2 flex flex-col">
-                    <h3 className="text-sm text-on-surface font-semibold line-clamp-2 leading-tight">
-                      {card.title}
-                    </h3>
-                    <span className="text-[11px] leading-3.5 text-on-surface-variant mt-1">
-                      {card.subtitle}
-                    </span>
-                  </div>
-                </Link>
-              ))}
-            </div>
 
-            {/* Quiet End of Feed Affirmation */}
-            <div className="mt-6 mb-2 flex flex-col items-center justify-center text-center px-4">
-              <div className="w-8 h-8 rounded-full bg-surface-container flex items-center justify-center text-primary-container mb-1">
-                <MaterialIcon name="workspace_premium" className="text-lg" />
+                  {/* Bio Statement (only rendered if non-empty) */}
+                  {creator.bio && (
+                    <p className="text-sm text-on-surface-variant leading-relaxed">
+                      {creator.bio}
+                    </p>
+                  )}
+
+                  {/* 3-Column Live Stats Bar: Uploads • Followers • Following */}
+                  <div className="grid grid-cols-3 gap-1 py-2 px-1 bg-surface-container-low rounded-xl text-center">
+                    <div className="flex flex-col items-center justify-center p-1">
+                      <span className="text-lg leading-6 text-primary-dark font-bold">
+                        {formatCompactCount(creator.uploads_count)}
+                      </span>
+                      <span className="text-[11px] leading-3.5 text-on-surface-variant">
+                        Uploads
+                      </span>
+                    </div>
+                    <div className="flex flex-col items-center justify-center p-1">
+                      <span className="text-lg leading-6 text-primary-dark font-bold">
+                        {formatCompactCount(followersCount)}
+                      </span>
+                      <span className="text-[11px] leading-3.5 text-on-surface-variant">
+                        Followers
+                      </span>
+                    </div>
+                    <div className="flex flex-col items-center justify-center p-1">
+                      <span className="text-lg leading-6 text-primary-dark font-bold">
+                        {formatCompactCount(creator.following_count)}
+                      </span>
+                      <span className="text-[11px] leading-3.5 text-on-surface-variant">
+                        Following
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Context-Aware CTA Row: Edit Profile when viewing yourself, Follow + Bell when viewing another member */}
+                  {creator.is_self ? (
+                    <div className="flex items-center gap-2 mt-0.5">
+                      <Link
+                        href="/profile"
+                        className="flex-1 h-11 px-4 rounded-full bg-primary-container text-on-primary text-sm leading-5 font-semibold flex items-center justify-center gap-2 shadow-2xs hover:opacity-95 transition-opacity"
+                      >
+                        <MaterialIcon name="edit" className="text-lg" />
+                        <span>Edit Your Profile</span>
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={handleShareProfile}
+                        aria-label="Share your profile"
+                        className="h-11 px-4 rounded-full bg-surface-container text-primary-dark text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-surface-container-high transition-colors cursor-pointer"
+                      >
+                        <MaterialIcon name="share" className="text-base" />
+                        <span>Share</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-1.5 mt-0.5">
+                      <button
+                        onClick={() => {
+                          if (!isUserAuthenticated()) {
+                            router.push(
+                              `/auth?mode=login&next=${encodeURIComponent(
+                                `/creator/${slug}`
+                              )}`
+                            );
+                            return;
+                          }
+                          const nextFollow = !isFollowing;
+                          setIsFollowing(nextFollow);
+                          followMutation.mutate("toggle_follow");
+                          triggerToast(
+                            nextFollow
+                              ? `Following ${creator.name}`
+                              : `Unfollowed ${creator.name}`
+                          );
+                        }}
+                        className={`flex-1 h-11 px-4 rounded-full text-sm leading-5 font-semibold flex items-center justify-center gap-2 shadow-2xs active:scale-[0.98] transition-all cursor-pointer ${
+                          isFollowing
+                            ? "bg-surface-container text-primary-dark"
+                            : "bg-primary-container text-on-primary"
+                        }`}
+                        type="button"
+                      >
+                        <MaterialIcon
+                          name={isFollowing ? "check" : "add"}
+                          className="text-lg"
+                        />
+                        <span>{isFollowing ? "Following" : "Follow"}</span>
+                      </button>
+
+                      <button
+                        aria-label="Toggle upload reminders"
+                        onClick={() => {
+                          if (!isUserAuthenticated()) {
+                            router.push(
+                              `/auth?mode=login&next=${encodeURIComponent(
+                                `/creator/${slug}`
+                              )}`
+                            );
+                            return;
+                          }
+                          const nextAlerts = !alertsOn;
+                          setAlertsOn(nextAlerts);
+                          if (nextAlerts) setIsFollowing(true);
+                          followMutation.mutate("toggle_alerts");
+                          triggerToast(
+                            nextAlerts
+                              ? `Notifications enabled for ${creator.name}`
+                              : "Notifications muted"
+                          );
+                        }}
+                        className={`w-11 h-11 shrink-0 rounded-full bg-surface-container hover:text-primary-dark active:scale-95 transition-all flex items-center justify-center cursor-pointer ${
+                          alertsOn ? "text-secondary" : "text-on-surface-variant"
+                        }`}
+                        type="button"
+                      >
+                        <MaterialIcon
+                          name={
+                            alertsOn
+                              ? "notifications_active"
+                              : "notifications_none"
+                          }
+                          className="text-xl"
+                          style={{
+                            fontVariationSettings: alertsOn
+                              ? "'FILL' 1"
+                              : "'FILL' 0",
+                          }}
+                        />
+                      </button>
+
+                      <button
+                        aria-label="Share profile link"
+                        onClick={handleShareProfile}
+                        className="w-11 h-11 shrink-0 rounded-full bg-surface-container text-on-surface-variant hover:text-primary-dark active:scale-95 transition-all flex items-center justify-center cursor-pointer"
+                        type="button"
+                      >
+                        <MaterialIcon name="share" className="text-xl" />
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
-              <p className="text-xs leading-4 text-on-surface-variant font-medium">
-                You are caught up with {creator.name}&apos;s latest lectures
-              </p>
-              <span className="text-[11px] leading-3.5 text-outline mt-0.5">
-                May this knowledge bring Barakah to your deeds
-              </span>
-            </div>
-          </div>
+
+              {/* Sacred Verification Note */}
+              <div className="px-4 mt-2">
+                <div className="bg-surface-container-low/80 rounded-lg p-2.5 flex items-center gap-2">
+                  <div className="w-7 h-7 rounded-full bg-primary-fixed flex items-center justify-center shrink-0">
+                    <MaterialIcon
+                      name="verified_user"
+                      className="text-base text-primary-dark"
+                    />
+                  </div>
+                  <p className="text-[11px] leading-snug text-on-surface-variant">
+                    Every upload on Barakah passes Sacred Verification before
+                    appearing publicly.
+                  </p>
+                </div>
+              </div>
+
+              {/* Content Tabs: Lectures (1st tab) • Reels • Posts • All */}
+              <div className="mt-4 flex flex-col">
+                <div
+                  className="px-4 flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar"
+                  role="tablist"
+                >
+                  <button
+                    aria-selected={activeCategoryTab === "lectures"}
+                    onClick={() => setActiveCategoryTab("lectures")}
+                    className={`px-4 py-2 rounded-full text-xs leading-4 shrink-0 transition-all flex items-center gap-1.5 cursor-pointer ${
+                      activeCategoryTab === "lectures"
+                        ? "font-semibold bg-primary-dark text-on-primary shadow-2xs"
+                        : "font-medium bg-surface-container-lowest text-on-surface-variant hover:text-primary-dark"
+                    }`}
+                    role="tab"
+                    type="button"
+                  >
+                    <MaterialIcon name="play_circle" className="text-[15px]" />
+                    <span>Lectures ({creator.lectures_count})</span>
+                  </button>
+
+                  <button
+                    aria-selected={activeCategoryTab === "reels"}
+                    onClick={() => setActiveCategoryTab("reels")}
+                    className={`px-4 py-2 rounded-full text-xs leading-4 shrink-0 transition-all flex items-center gap-1.5 cursor-pointer ${
+                      activeCategoryTab === "reels"
+                        ? "font-semibold bg-primary-dark text-on-primary shadow-2xs"
+                        : "font-medium bg-surface-container-lowest text-on-surface-variant hover:text-primary-dark"
+                    }`}
+                    role="tab"
+                    type="button"
+                  >
+                    <MaterialIcon
+                      name="video_library"
+                      className="text-[15px]"
+                    />
+                    <span>Reels ({creator.reels_count})</span>
+                  </button>
+
+                  <button
+                    aria-selected={activeCategoryTab === "posts"}
+                    onClick={() => setActiveCategoryTab("posts")}
+                    className={`px-4 py-2 rounded-full text-xs leading-4 shrink-0 transition-all flex items-center gap-1.5 cursor-pointer ${
+                      activeCategoryTab === "posts"
+                        ? "font-semibold bg-primary-dark text-on-primary shadow-2xs"
+                        : "font-medium bg-surface-container-lowest text-on-surface-variant hover:text-primary-dark"
+                    }`}
+                    role="tab"
+                    type="button"
+                  >
+                    <MaterialIcon name="image" className="text-[15px]" />
+                    <span>Posts ({creator.posts_count})</span>
+                  </button>
+
+                  <button
+                    aria-selected={activeCategoryTab === "all"}
+                    onClick={() => setActiveCategoryTab("all")}
+                    className={`px-4 py-2 rounded-full text-xs leading-4 shrink-0 transition-all flex items-center gap-1.5 cursor-pointer ${
+                      activeCategoryTab === "all"
+                        ? "font-semibold bg-primary-dark text-on-primary shadow-2xs"
+                        : "font-medium bg-surface-container-lowest text-on-surface-variant hover:text-primary-dark"
+                    }`}
+                    role="tab"
+                    type="button"
+                  >
+                    <MaterialIcon name="grid_view" className="text-[15px]" />
+                    <span>All ({creator.uploads_count})</span>
+                  </button>
+                </div>
+
+                {/* Dynamic Topic Filter Chips (only shown when creator has > 1 topic) */}
+                {topicChips.length > 2 && (
+                  <div className="px-4 mt-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                    <span className="text-[11px] leading-3.5 text-on-surface-variant shrink-0 mr-1">
+                      Topic:
+                    </span>
+                    {topicChips.map((chip) => {
+                      const isSelected = activeTopic === chip;
+                      return (
+                        <button
+                          key={chip}
+                          type="button"
+                          onClick={() => setActiveTopic(chip)}
+                          className={`px-2.5 py-1 rounded-full text-[11px] leading-3.5 shrink-0 transition-colors cursor-pointer ${
+                            isSelected
+                              ? "bg-surface-container-high text-primary-dark font-semibold"
+                              : "bg-surface-container-lowest text-on-surface-variant hover:bg-surface-container"
+                          }`}
+                        >
+                          {chip}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* 2-Column Live Media Grid or Truthful Empty State */}
+                {filteredItems.length === 0 ? (
+                  <div className="px-4 pt-4">
+                    <EmptyState
+                      icon={
+                        activeCategoryTab === "posts"
+                          ? "image"
+                          : "video_library"
+                      }
+                      title={
+                        activeCategoryTab === "lectures"
+                          ? "No long-form lectures uploaded yet"
+                          : activeCategoryTab === "posts"
+                            ? "No image posts uploaded yet"
+                            : "No uploads in this filter yet"
+                      }
+                      description={
+                        creator.uploads_count > 0 && activeCategoryTab !== "all"
+                          ? `Switch to Reels or All to explore ${creator.name}'s ${creator.uploads_count} verified uploads.`
+                          : `${creator.name} hasn't published verified ${activeCategoryTab} yet.`
+                      }
+                      actionLabel={
+                        creator.uploads_count > 0 && activeCategoryTab !== "all"
+                          ? `View All (${creator.uploads_count})`
+                          : creator.is_self
+                            ? "Share a Benefit"
+                            : undefined
+                      }
+                      actionHref={
+                        creator.uploads_count === 0 && creator.is_self
+                          ? "/submit"
+                          : undefined
+                      }
+                      onAction={
+                        creator.uploads_count > 0 && activeCategoryTab !== "all"
+                          ? () => {
+                              setActiveCategoryTab("all");
+                              setActiveTopic("All Topics");
+                            }
+                          : undefined
+                      }
+                    />
+                  </div>
+                ) : (
+                  <div className="px-4 mt-2.5 grid grid-cols-2 gap-2.5">
+                    {filteredItems.map((card) => {
+                      const watchHref = `/creator/${creator.slug}/watch?clip=${card.id}&tab=${activeCategoryTab}${
+                        activeTopic !== "All Topics"
+                          ? `&topic=${encodeURIComponent(activeTopic)}`
+                          : ""
+                      }`;
+                      return (
+                        <Link
+                          href={watchHref}
+                          key={card.id}
+                          className="bg-surface-container-lowest rounded-xl overflow-hidden shadow-2xs flex flex-col group cursor-pointer active:scale-[0.98] transition-transform"
+                        >
+                          <div className="relative w-full aspect-9/13 bg-black overflow-hidden">
+                            {card.video_url ? (
+                              <video
+                                src={resolveCdnMediaUrl(card.video_url)}
+                                preload="metadata"
+                                muted
+                                playsInline
+                                onMouseEnter={(e) => {
+                                  e.currentTarget.play().catch(() => {});
+                                }}
+                                onMouseLeave={(e) => {
+                                  e.currentTarget.pause();
+                                  e.currentTarget.currentTime = 0;
+                                }}
+                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                              />
+                            ) : card.image_url ? (
+                              <img
+                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                alt={card.title}
+                                src={card.image_url}
+                              />
+                            ) : (
+                              <div className="w-full h-full bg-surface-container flex items-center justify-center p-4 text-center">
+                                <p className="text-xs text-on-surface font-medium line-clamp-4">
+                                  {card.caption}
+                                </p>
+                              </div>
+                            )}
+
+                            <div className="absolute inset-0 bg-linear-to-t from-primary-dark/80 via-transparent to-black/20 pointer-events-none" />
+                            <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded-xs bg-inverse-surface/75 text-inverse-on-surface text-[11px] leading-3.5 backdrop-blur-xs pointer-events-none">
+                              {card.duration}
+                            </span>
+                            <span className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-surface-container-lowest/90 text-primary-dark text-[10px] leading-3.5 font-semibold backdrop-blur-xs pointer-events-none truncate max-w-[65%]">
+                              {card.topic_tag}
+                            </span>
+                            <div className="absolute bottom-2 inset-x-2 flex items-center justify-between text-on-primary pointer-events-none">
+                              <div className="flex items-center gap-1 text-[11px] leading-3.5">
+                                <MaterialIcon
+                                  name="visibility"
+                                  className="text-sm"
+                                />
+                                <span>{card.views}</span>
+                              </div>
+                              {creator.is_verified_creator && (
+                                <MaterialIcon
+                                  name="verified"
+                                  className="text-base text-secondary-fixed"
+                                  style={{ fontVariationSettings: "'FILL' 1" }}
+                                />
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="p-2.5 flex flex-col gap-0.5">
+                            <h3 className="text-xs text-on-surface font-semibold line-clamp-2 leading-snug">
+                              {card.title}
+                            </h3>
+                            {card.speaker_citation && (
+                              <span className="text-[11px] leading-3.5 text-on-surface-variant truncate">
+                                Speaker: {card.speaker_citation}
+                              </span>
+                            )}
+                          </div>
+                        </Link>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </>
+          )}
         </div>
       </main>
 

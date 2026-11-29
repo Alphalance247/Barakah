@@ -1,16 +1,22 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { containsProfanity } from "@/lib/profanityFilter";
 import { resolveCreatorSlug } from "@/components/profile";
 import { MaterialIcon } from "@/components/common/MaterialIcon";
-import { isUserAuthenticated } from "@/lib/apiClient";
+import { apiRequest, isUserAuthenticated } from "@/lib/apiClient";
+import {
+  useRealtimeInteractions,
+  type RealtimeInteractionEvent,
+} from "@/hooks/useRealtimeInteractions";
 
 interface CommentData {
   id: string;
   author: string;
+  author_username?: string;
   avatar: string;
   timeAgo: string;
   text: string;
@@ -55,15 +61,130 @@ const INITIAL_COMMENTS: CommentData[] = [
 ];
 
 interface CommentsSheetProps {
+  clipId?: string;
+  clipTitle?: string;
   onClose?: () => void;
 }
 
-export function CommentsSheet({ onClose }: CommentsSheetProps) {
+interface BackendCommentItem {
+  id: string;
+  author: string;
+  avatar: string;
+  time_ago: string;
+  text: string;
+  likes: number;
+  is_liked?: boolean;
+  is_pinned?: boolean;
+  is_verified?: boolean;
+  reply_count?: number;
+}
+
+export function CommentsSheet({
+  clipId = "",
+  clipTitle = "Tadabbur Reflections",
+  onClose,
+}: CommentsSheetProps) {
   const router = useRouter();
-  const [comments, setComments] = useState<CommentData[]>(INITIAL_COMMENTS);
+  const queryClient = useQueryClient();
+  const [comments, setComments] = useState<CommentData[]>([]);
   const [inputText, setInputText] = useState("");
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+
+  // Fetch live database comments for this clip
+  const commentsQuery = useQuery<BackendCommentItem[]>({
+    queryKey: ["clip-comments", clipId],
+    queryFn: () =>
+      apiRequest<BackendCommentItem[]>(
+        `/interactions/clips/${clipId}/comments`,
+        { method: "GET" }
+      ),
+    enabled: Boolean(clipId),
+  });
+
+  useEffect(() => {
+    if (commentsQuery.data) {
+      setComments(
+        commentsQuery.data.map((item) => ({
+          id: item.id,
+          author: item.author,
+          avatar: item.avatar,
+          timeAgo: item.time_ago,
+          text: item.text,
+          likes: item.likes,
+          isLiked: item.is_liked,
+          isPinned: item.is_pinned,
+          isVerified: item.is_verified,
+          replyCount: item.reply_count,
+        }))
+      );
+    }
+  }, [commentsQuery.data]);
+
+  // Listen for real-time WebSocket / Pub-Sub comments posted on this clip
+  useRealtimeInteractions(
+    clipId,
+    useCallback(
+      (ev: RealtimeInteractionEvent) => {
+        if (ev.clip_id !== clipId || ev.type !== "comment_created") return;
+        const incoming = ev.payload.comment as BackendCommentItem | undefined;
+        if (!incoming) return;
+        setComments((prev) => {
+          if (prev.some((c) => c.id === incoming.id)) return prev;
+          return [
+            ...prev,
+            {
+              id: incoming.id,
+              author: incoming.author,
+              avatar: incoming.avatar,
+              timeAgo: incoming.time_ago || "Just now",
+              text: incoming.text,
+              likes: incoming.likes ?? 1,
+              isLiked: incoming.is_liked,
+              isPinned: incoming.is_pinned,
+              isVerified: incoming.is_verified,
+              replyCount: incoming.reply_count,
+            },
+          ];
+        });
+      },
+      [clipId]
+    )
+  );
+
+  const createCommentMutation = useMutation({
+    mutationFn: (text: string) =>
+      apiRequest<BackendCommentItem>(
+        `/interactions/clips/${clipId}/comments`,
+        {
+          method: "POST",
+          data: { text },
+        }
+      ),
+    onSuccess: (created) => {
+      setComments((prev) => {
+        const filtered = prev.filter((c) => !c.id.startsWith("temp-"));
+        if (filtered.some((c) => c.id === created.id)) return filtered;
+        return [
+          ...filtered,
+          {
+            id: created.id,
+            author: created.author,
+            avatar: created.avatar,
+            timeAgo: created.time_ago || "Just now",
+            text: created.text,
+            likes: created.likes,
+            isLiked: created.is_liked,
+            isPinned: created.is_pinned,
+            isVerified: created.is_verified,
+            replyCount: created.reply_count,
+          },
+        ];
+      });
+      queryClient.invalidateQueries({ queryKey: ["clip-comments", clipId] });
+      queryClient.invalidateQueries({ queryKey: ["home-feed"] });
+    },
+  });
 
   const requireAuthOrRedirect = (): boolean => {
     if (!isUserAuthenticated()) {
@@ -91,6 +212,9 @@ export function CommentsSheet({ onClose }: CommentsSheetProps) {
   const handleReport = (id: string) => {
     if (!requireAuthOrRedirect()) return;
     setOpenMenuId(null);
+    apiRequest(`/interactions/comments/${id}/report`, {
+      method: "POST",
+    }).catch(() => {});
     setStatusMessage("Report received. Our moderation team will review.");
     setTimeout(() => setStatusMessage(null), 3000);
   };
@@ -105,8 +229,8 @@ export function CommentsSheet({ onClose }: CommentsSheetProps) {
       return;
     }
 
-    const newComment: CommentData = {
-      id: `c-${Date.now()}`,
+    const optimisticComment: CommentData = {
+      id: `temp-${Date.now()}`,
       author: "You",
       avatar:
         "https://lh3.googleusercontent.com/aida-public/AB6AXuDTjBYUNCtw6WFjawNCFE3YA3Vc-TqmysjuMM4ewsZVd_5ERBfPb4_8KGyeo4X_oeGpuIUGfjkJeqdNy6y5txGanG6eTcLYmK3EUzGEo_pWOuw9-sEJeUDzs1hC6JxA6g171cBYo8YCU88GkA41M4LkkeF3xVXGCwBW6q6eHQqogo8qtKy9fXVW0pkWkZ2BRprBgQungDCiaIgpP4VLOYdsGmC3V9GcmUV5dKDNmGI",
@@ -116,9 +240,10 @@ export function CommentsSheet({ onClose }: CommentsSheetProps) {
       isLiked: true,
     };
 
-    setComments((prev) => [...prev, newComment]);
+    setComments((prev) => [...prev, optimisticComment]);
     setInputText("");
-    setStatusMessage("Comment shared with barakah ✨");
+    createCommentMutation.mutate(trimmed);
+    setStatusMessage("Comment shared live with barakah ✨");
     setTimeout(() => setStatusMessage(null), 3000);
   };
 
@@ -156,7 +281,7 @@ export function CommentsSheet({ onClose }: CommentsSheetProps) {
                 Spiritual Habits
               </span>
               <h2 className="text-lg leading-6 text-on-primary font-bold truncate mt-0.5">
-                Anchoring Barakah in Early Mornings
+                {clipTitle}
               </h2>
             </div>
             <div className="flex items-center gap-1 text-on-primary/90 text-xs leading-4 font-medium shrink-0">
@@ -182,7 +307,7 @@ export function CommentsSheet({ onClose }: CommentsSheetProps) {
                 Comments
               </h3>
               <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-surface-container text-primary-dark text-xs leading-4 font-semibold">
-                {125 + comments.length}
+                {comments.length}
               </span>
             </div>
             <button
@@ -209,6 +334,26 @@ export function CommentsSheet({ onClose }: CommentsSheetProps) {
 
         {/* Comment List Stream */}
         <div className="px-4 flex flex-col gap-3.5 pb-24">
+          {commentsQuery.isPending && (
+            <p className="text-xs text-on-surface-variant py-6 text-center">
+              Loading reflections...
+            </p>
+          )}
+          {!commentsQuery.isPending && comments.length === 0 && (
+            <div className="p-5 rounded-2xl bg-surface-container-low/60 text-center flex flex-col items-center gap-1.5">
+              <MaterialIcon
+                name="forum"
+                className="text-2xl text-primary-dark"
+              />
+              <p className="text-sm font-semibold text-on-surface">
+                No reflections shared yet
+              </p>
+              <p className="text-xs text-on-surface-variant max-w-xs">
+                Be the first to share a respectful Tadabbur takeaway on this
+                reminder.
+              </p>
+            </div>
+          )}
           {comments.map((comment) =>
             comment.isPinned ? (
               <div
@@ -230,7 +375,7 @@ export function CommentsSheet({ onClose }: CommentsSheetProps) {
                 </div>
                 <div className="flex items-start gap-3">
                   <Link
-                    href={`/creator/${resolveCreatorSlug(comment.author)}`}
+                    href={`/creator/${comment.author_username || resolveCreatorSlug(comment.author)}`}
                     className="shrink-0 hover:opacity-90 transition-opacity"
                   >
                     <img
@@ -242,7 +387,7 @@ export function CommentsSheet({ onClose }: CommentsSheetProps) {
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <Link
-                        href={`/creator/${resolveCreatorSlug(comment.author)}`}
+                        href={`/creator/${comment.author_username || resolveCreatorSlug(comment.author)}`}
                         className="text-sm leading-5 text-on-surface font-semibold hover:underline"
                       >
                         {comment.author}

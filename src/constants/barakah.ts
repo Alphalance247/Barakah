@@ -59,5 +59,5 @@ export const BARAKAH_GENDERS = [
 
 export const SESSION_CLIP_LIMIT = 20;
 export const MIN_ONBOARDING_TOPICS = 3;
-/** Every clip in Barakah is strictly capped at 1 minute 30 seconds (90 seconds) */
-export const MAX_CLIP_DURATION_SECONDS = 90;
+/** Every video uploaded or played in Barakah is capped at 2 minutes (120 seconds) and auto-trimmed if longer */
+export const MAX_CLIP_DURATION_SECONDS = 120;

@@ -2,28 +2,52 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import { MaterialIcon } from "@/components/common/MaterialIcon";
+import { apiRequest, isUserAuthenticated } from "@/lib/apiClient";
 
 interface AllCaughtUpViewProps {
   watchedCount?: number;
-  onWatchMore?: () => void;
+  resetTimeLabel?: string;
+  onWatchMore?: () => Promise<void> | void;
 }
 
 export function AllCaughtUpView({
   watchedCount = 20,
+  resetTimeLabel = "Resets every Fajr prayer (05:12 AM)",
   onWatchMore,
 }: AllCaughtUpViewProps) {
+  const router = useRouter();
+  const queryClient = useQueryClient();
   const [extendingText, setExtendingText] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleExtend = () => {
-    setExtendingText("Preparing 10 intentional clips...");
-    setTimeout(() => {
+  const handleExtend = async () => {
+    if (isSubmitting) return;
+    setIsSubmitting(true);
+    setExtendingText("Unlocking 10 more clips...");
+    try {
       if (onWatchMore) {
-        onWatchMore();
+        await onWatchMore();
+        setExtendingText(null);
       } else {
-        setExtendingText("Feed ready. Tap Home to resume.");
+        // Standalone `/caught-up` fallback: extend backend session & navigate back to `/feed`
+        if (isUserAuthenticated()) {
+          await apiRequest("/feed/extend", {
+            method: "POST",
+            params: { extra_clips: 10 },
+          });
+        }
+        await queryClient.invalidateQueries({ queryKey: ["home-feed"] });
+        queryClient.invalidateQueries({ queryKey: ["my-profile"] });
+        router.push("/feed");
       }
-    }, 650);
+    } catch {
+      setExtendingText("Could not unlock right now — tap to retry");
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -77,23 +101,30 @@ export function AllCaughtUpView({
 
         {/* Radiant Lantern & Open Book Visual Anchor */}
         <div className="relative my-4 flex items-center justify-center">
-          {/* Radiating Soft Light Halo Rings */}
           <div className="absolute w-36 h-36 rounded-full bg-secondary-fixed/40 blur-xl" />
           <div className="absolute w-24 h-24 rounded-full bg-primary-fixed/50 blur-md" />
-          {/* Illuminated Icon Container */}
           <div className="relative z-10 w-24 h-24 rounded-full bg-surface-container-low flex flex-col items-center justify-center shadow-md">
             <div className="relative flex items-center justify-center">
-              <MaterialIcon name="wb_twilight" className="text-secondary text-4xl"
+              <MaterialIcon
+                name="wb_twilight"
+                className="text-secondary text-4xl"
                 style={{ fontVariationSettings: "'FILL' 1" }}
-               />
-              <MaterialIcon name="menu_book" className="text-primary-dark text-[28px] absolute -bottom-1"
+              />
+              <MaterialIcon
+                name="menu_book"
+                className="text-primary-dark text-[28px] absolute -bottom-1"
                 style={{ fontVariationSettings: "'FILL' 1" }}
-               />
+              />
             </div>
           </div>
-          {/* Floating Ambient Star Accents */}
-          <MaterialIcon name="arrow_back_ios_new" className="absolute -top-1 -right-2 text-secondary text-lg" />
-          <MaterialIcon name="auto_awesome" className="absolute bottom-1 -left-2 text-primary-fixed-dim text-base" />
+          <MaterialIcon
+            name="arrow_back_ios_new"
+            className="absolute -top-1 -right-2 text-secondary text-lg"
+          />
+          <MaterialIcon
+            name="auto_awesome"
+            className="absolute bottom-1 -left-2 text-primary-fixed-dim text-base"
+          />
         </div>
 
         {/* Main Completion Headline */}
@@ -123,11 +154,13 @@ export function AllCaughtUpView({
 
         {/* Mindful Consumption Summary Pill */}
         <div className="relative z-10 w-full max-w-xs bg-surface-container-high/80 rounded-xl px-4 py-2.5 flex items-center justify-center gap-1.5 mb-6">
-          <MaterialIcon name="spa" className="text-primary-dark text-lg"
+          <MaterialIcon
+            name="spa"
+            className="text-primary-dark text-lg"
             style={{ fontVariationSettings: "'FILL' 1" }}
-           />
+          />
           <span className="text-xs leading-4 text-primary-dark font-medium text-center">
-            24 mins mindful study • 0 doomscrolling
+            {resetTimeLabel} • 0 doomscrolling
           </span>
         </div>
 
@@ -138,9 +171,11 @@ export function AllCaughtUpView({
             className="w-full h-12 rounded-full bg-primary-container text-on-primary flex items-center justify-center gap-2 text-sm leading-5 font-semibold shadow-xs hover:opacity-95 active:scale-[0.98] transition-all"
             href="/saved"
           >
-            <MaterialIcon name="bookmark" className="text-xl"
+            <MaterialIcon
+              name="bookmark"
+              className="text-xl"
               style={{ fontVariationSettings: "'FILL' 1" }}
-             />
+            />
             <span>Open saved clips</span>
           </Link>
 
@@ -152,16 +187,19 @@ export function AllCaughtUpView({
             <MaterialIcon name="explore" className="text-xl" />
             <span>Browse library by topic</span>
           </Link>
-        </div>
 
-        {/* Soft Tertiary Option */}
-        <div className="relative z-10 mt-6 pt-1">
+          {/* Intentional +10 Clips Extension Button */}
           <button
             onClick={handleExtend}
-            className="text-[11px] leading-3.5 font-medium text-outline hover:text-on-surface-variant transition-colors py-1 px-2 cursor-pointer"
+            disabled={isSubmitting}
+            className="mt-1 w-full h-11 rounded-full border border-outline-variant/70 bg-surface-container-lowest text-on-surface-variant hover:text-primary-dark hover:border-primary-dark/40 hover:bg-surface-container-low flex items-center justify-center gap-1.5 text-xs leading-4 font-semibold active:scale-[0.98] transition-all cursor-pointer disabled:opacity-60"
             type="button"
           >
-            {extendingText ?? "Watch 10 more clips today"}
+            <MaterialIcon
+              name="add_circle"
+              className="text-base text-primary-dark"
+            />
+            <span>{extendingText ?? "Watch 10 more clips today"}</span>
           </button>
         </div>
       </div>

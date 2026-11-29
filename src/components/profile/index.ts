@@ -2,5 +2,7 @@ export { ProfileView } from "./ProfileView";
 export {
   PublicProfileView,
   resolveCreatorSlug,
-  PUBLIC_CREATORS,
+  type CreatorMediaItem,
+  type PublicCreatorApiResponse,
 } from "./PublicProfileView";
+export { CreatorWatchView } from "./CreatorWatchView";
