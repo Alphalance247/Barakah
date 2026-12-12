@@ -385,11 +385,11 @@ export function SavedView() {
               className="mx-4 mt-3 p-4 rounded-xl bg-surface-container-lowest shadow-xs border border-surface-container flex flex-col gap-3"
             >
               <div className="flex items-center justify-between">
-                <label className="text-xs font-semibold text-on-surface">
+                <label className="text-base font-semibold text-on-surface">
                   New Private Collection
                 </label>
-                <span className="text-[11px] text-on-surface-variant flex items-center gap-1">
-                  <MaterialIcon name="lock" className="text-xs" />
+                <span className="text-xs text-on-surface-variant flex items-center gap-1">
+                  <MaterialIcon name="lock" className="text-sm" />
                   Only visible to you
                 </span>
               </div>
@@ -398,7 +398,7 @@ export function SavedView() {
                 value={newCollectionName}
                 onChange={(e) => setNewCollectionName(e.target.value)}
                 placeholder="e.g. Fajr Reflections, Ramadan Duas..."
-                className="w-full h-10 px-3.5 rounded-xl bg-surface-container-low text-sm text-on-surface focus:outline-none"
+                className="w-full h-12 px-3.5 rounded-xl bg-surface-container-low text-base text-on-surface focus:outline-none"
                 autoFocus
               />
               <div className="grid grid-cols-2 gap-2">
@@ -413,7 +413,7 @@ export function SavedView() {
                         | "duas"
                     )
                   }
-                  className="h-9 px-3 rounded-xl bg-surface-container-low text-xs text-on-surface focus:outline-none"
+                  className="h-12 px-3 rounded-xl bg-surface-container-low text-base text-on-surface focus:outline-none"
                 >
                   <option value="collections">General Collection</option>
                   <option value="reminders">Daily Reminder</option>
@@ -425,21 +425,21 @@ export function SavedView() {
                   value={newReminderLabel}
                   onChange={(e) => setNewReminderLabel(e.target.value)}
                   placeholder="Optional time (e.g. Daily 8:00 PM)"
-                  className="h-9 px-3 rounded-xl bg-surface-container-low text-xs text-on-surface focus:outline-none"
+                  className="h-12 px-3 rounded-xl bg-surface-container-low text-base text-on-surface focus:outline-none"
                 />
               </div>
               <div className="flex items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => setShowNewModal(false)}
-                  className="px-3.5 py-1.5 rounded-full text-xs font-medium text-on-surface-variant hover:bg-surface-container cursor-pointer"
+                  className="min-h-12 px-4 rounded-full text-base font-medium text-on-surface-variant hover:bg-surface-container cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={createCollectionMutation.isPending}
-                  className="px-4 py-1.5 rounded-full bg-primary-container text-on-primary text-xs font-semibold cursor-pointer disabled:opacity-60"
+                  className="min-h-12 px-5 rounded-full bg-primary-container text-on-primary text-base font-semibold cursor-pointer disabled:opacity-60"
                 >
                   {createCollectionMutation.isPending ? "Creating..." : "Create"}
                 </button>
@@ -455,7 +455,7 @@ export function SavedView() {
                 setActiveFilter("all");
                 setSelectedCollectionId(null);
               }}
-              className={`px-4 py-1.5 rounded-full text-xs leading-4 whitespace-nowrap transition-all cursor-pointer ${
+              className={`min-h-12 px-4 rounded-full text-sm leading-5 whitespace-nowrap transition-all cursor-pointer ${
                 activeFilter === "all" && !selectedCollectionId
                   ? "bg-primary-dark text-on-primary font-semibold shadow-2xs"
                   : "bg-surface-container text-on-surface font-medium hover:bg-surface-container-high"
@@ -466,7 +466,7 @@ export function SavedView() {
             <button
               type="button"
               onClick={() => setActiveFilter("collections")}
-              className={`px-4 py-1.5 rounded-full text-xs leading-4 whitespace-nowrap transition-all cursor-pointer ${
+              className={`min-h-12 px-4 rounded-full text-sm leading-5 whitespace-nowrap transition-all cursor-pointer ${
                 activeFilter === "collections"
                   ? "bg-primary-dark text-on-primary font-semibold shadow-2xs"
                   : "bg-surface-container text-on-surface font-medium hover:bg-surface-container-high"
@@ -477,7 +477,7 @@ export function SavedView() {
             <button
               type="button"
               onClick={() => setActiveFilter("reminders")}
-              className={`px-3.5 py-1.5 rounded-full text-xs leading-4 whitespace-nowrap flex items-center gap-1.5 transition-all cursor-pointer ${
+              className={`min-h-12 px-4 rounded-full text-sm leading-5 whitespace-nowrap flex items-center gap-1.5 transition-all cursor-pointer ${
                 activeFilter === "reminders"
                   ? "bg-primary-dark text-on-primary font-semibold shadow-2xs"
                   : "bg-surface-container text-on-surface font-medium hover:bg-surface-container-high"

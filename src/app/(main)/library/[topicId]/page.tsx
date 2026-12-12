@@ -1,8 +1,5 @@
-import { BARAKAH_TOPICS } from "@/constants/barakah";
-
-export function generateStaticParams() {
-  return BARAKAH_TOPICS.map((topic) => ({ topicId: topic.id }));
-}
+import { AppShell } from "@/components/layout";
+import { LibraryView } from "@/components/library";
 
 export default async function TopicDetailPage({
   params,
@@ -10,12 +7,13 @@ export default async function TopicDetailPage({
   params: Promise<{ topicId: string }>;
 }) {
   const { topicId } = await params;
+  const formattedTitle = decodeURIComponent(topicId)
+    .replace(/[-_]+/g, " ")
+    .replace(/\b\w/g, (char) => char.toUpperCase());
+
   return (
-    <section className="p-6">
-      <h1 className="text-2xl font-bold capitalize">
-        {topicId.replace("-", " ")}
-      </h1>
-      <p className="text-muted mt-1">Verified clips in this topic.</p>
-    </section>
+    <AppShell title={formattedTitle || "Library"} activeTab="library">
+      <LibraryView initialTopic={decodeURIComponent(topicId)} />
+    </AppShell>
   );
 }

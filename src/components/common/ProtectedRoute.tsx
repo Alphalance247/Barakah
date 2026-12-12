@@ -55,6 +55,16 @@ export function ProtectedRoute({
 
       if (localAuthed) {
         if (!isMounted) return;
+        if (
+          localUser &&
+          localUser.is_email_verified === false &&
+          pathname !== "/verify-email"
+        ) {
+          router.replace(
+            `/verify-email?email=${encodeURIComponent(localUser.email)}`
+          );
+          return;
+        }
         setIsAuthed(true);
         setUser(localUser);
         setIsGuest(false);
@@ -72,7 +82,17 @@ export function ProtectedRoute({
         if (!isMounted) return;
 
         if (res.authenticated && res.user) {
-          saveAuthSession(getCookieAccessToken() || "session-active", res.user);
+          // Never store a fake placeholder token string; rely on the real HttpOnly cookie if no client JWT exists
+          saveAuthSession(getCookieAccessToken(), res.user);
+          if (
+            res.user.is_email_verified === false &&
+            pathname !== "/verify-email"
+          ) {
+            router.replace(
+              `/verify-email?email=${encodeURIComponent(res.user.email)}`
+            );
+            return;
+          }
           setIsAuthed(true);
           setUser(res.user);
           setIsGuest(false);

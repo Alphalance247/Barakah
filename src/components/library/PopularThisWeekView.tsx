@@ -154,7 +154,7 @@ export function PopularThisWeekView() {
             <Link
               href="/library"
               aria-label="Back to Library"
-              className="min-w-11 h-11 px-1 flex items-center justify-center rounded-full text-on-surface-variant hover:text-on-surface transition-colors"
+              className="w-12 h-12 flex items-center justify-center rounded-full text-on-surface-variant hover:text-on-surface transition-colors"
             >
               <MaterialIcon name="arrow_back" className="text-[22px]" />
             </Link>
@@ -168,7 +168,7 @@ export function PopularThisWeekView() {
             <button
               type="button"
               onClick={handleSharePage}
-              className="min-w-11 h-9 px-3.5 flex items-center justify-center rounded-full bg-primary-container text-on-primary text-xs font-semibold shadow-2xs hover:bg-primary-dark transition-colors cursor-pointer"
+              className="min-w-12 min-h-12 px-4 flex items-center justify-center rounded-full bg-primary-container text-on-primary text-sm font-semibold shadow-2xs hover:bg-primary-dark transition-colors cursor-pointer"
             >
               <span>Share</span>
             </button>
@@ -196,7 +196,7 @@ export function PopularThisWeekView() {
                       Verified Authentic
                     </span>
                   </div>
-                  <p className="text-[13px] leading-4.5 text-on-surface-variant">
+                  <p className="text-base leading-6 text-on-surface-variant">
                     The most beneficial and shared reminders over the past 7
                     days, verified authentic.
                   </p>
@@ -211,13 +211,13 @@ export function PopularThisWeekView() {
                     prev === "most_saved" ? "latest" : "most_saved"
                   )
                 }
-                className="shrink-0 h-9 px-2.5 rounded-lg bg-surface-container-lowest text-on-surface flex items-center gap-1 shadow-2xs active:scale-95 transition-transform cursor-pointer"
+                className="shrink-0 min-h-12 px-3 rounded-xl bg-surface-container-lowest text-on-surface flex items-center gap-1.5 shadow-2xs active:scale-95 transition-transform cursor-pointer"
               >
                 <MaterialIcon
                   name="tune"
-                  className="text-[18px] text-primary-dark"
+                  className="text-lg text-primary-dark"
                 />
-                <span className="text-[11px] leading-3.5 font-semibold">
+                <span className="text-sm leading-5 font-semibold">
                   {sortBy === "most_saved" ? "Most Saved" : "Latest"}
                 </span>
               </button>
@@ -234,7 +234,7 @@ export function PopularThisWeekView() {
                     key={chip.id}
                     type="button"
                     onClick={() => setActiveFilter(chip.id)}
-                    className={`shrink-0 h-8 px-4 rounded-full text-xs leading-4 font-medium shadow-2xs transition-all cursor-pointer ${
+                    className={`shrink-0 min-h-12 px-4 rounded-full text-sm leading-5 font-medium shadow-2xs transition-all cursor-pointer ${
                       isActive
                         ? "bg-primary-container text-on-primary font-semibold"
                         : "bg-surface-container-lowest text-on-surface-variant hover:bg-surface-container"

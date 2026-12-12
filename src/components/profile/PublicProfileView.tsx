@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -58,14 +58,14 @@ export interface PublicCreatorApiResponse {
 }
 
 export function resolveCreatorSlug(nameOrSlug?: string): string {
-  if (!nameOrSlug) return "almashood";
+  if (!nameOrSlug) return "";
   const cleaned = nameOrSlug
     .trim()
     .replace(/^@+/, "")
     .toLowerCase()
     .replace(/[^a-z0-9._-]+/g, "-")
     .replace(/^-+|-+$/g, "");
-  return cleaned || "almashood";
+  return cleaned;
 }
 
 function formatCompactCount(num: number): string {
@@ -86,7 +86,6 @@ export function PublicProfileView({ handle }: PublicProfileViewProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
   const slug = resolveCreatorSlug(handle);
-  const hasInitializedTabRef = useRef(false);
 
   const [isFollowing, setIsFollowing] = useState(false);
   const [alertsOn, setAlertsOn] = useState(false);
@@ -96,16 +95,22 @@ export function PublicProfileView({ handle }: PublicProfileViewProps) {
   >("lectures");
   const [activeTopic, setActiveTopic] = useState<string>("All Topics");
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [syncedSlug, setSyncedSlug] = useState(slug);
+  const [initializedTabSlug, setInitializedTabSlug] = useState<string | null>(null);
+  const [syncedCreatorData, setSyncedCreatorData] = useState<
+    PublicCreatorApiResponse | undefined
+  >(undefined);
 
   const triggerToast = (msg: string) => {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(null), 2600);
   };
 
-  useEffect(() => {
-    hasInitializedTabRef.current = false;
+  if (slug !== syncedSlug) {
+    setSyncedSlug(slug);
+    setInitializedTabSlug(null);
     setActiveTopic("All Topics");
-  }, [slug]);
+  }
 
   // Live creator profile fetch against Django `/api/v1/profiles/creators/{slug}`
   const creatorQuery = useQuery<PublicCreatorApiResponse>({
@@ -116,18 +121,17 @@ export function PublicProfileView({ handle }: PublicProfileViewProps) {
       }),
   });
 
-  useEffect(() => {
+  if (creatorQuery.data && creatorQuery.data !== syncedCreatorData) {
     const data = creatorQuery.data;
-    if (!data) return;
-
+    setSyncedCreatorData(data);
     setIsFollowing(data.is_following);
     setAlertsOn(data.alerts_on);
     setFollowersCount(data.followers_count);
 
     // Keep `Lectures` as the 1st tab in the bar; if the user has 0 long-form lectures
     // so far, highlight their first populated format (`reels` or `posts`) on initial load
-    if (!hasInitializedTabRef.current) {
-      hasInitializedTabRef.current = true;
+    if (initializedTabSlug !== slug) {
+      setInitializedTabSlug(slug);
       if (data.lectures_count > 0) {
         setActiveCategoryTab("lectures");
       } else if (data.reels_count > 0) {
@@ -138,7 +142,7 @@ export function PublicProfileView({ handle }: PublicProfileViewProps) {
         setActiveCategoryTab("lectures");
       }
     }
-  }, [creatorQuery.data]);
+  }
 
   const followMutation = useMutation({
     mutationFn: (action: "toggle_follow" | "toggle_alerts") =>
@@ -245,7 +249,7 @@ export function PublicProfileView({ handle }: PublicProfileViewProps) {
             <button
               aria-label="Go back"
               onClick={() => router.back()}
-              className="w-10 h-10 rounded-full bg-surface-container-low text-on-surface-variant hover:text-primary-dark active:scale-95 transition-all flex items-center justify-center cursor-pointer"
+              className="w-12 h-12 rounded-full bg-surface-container-low text-on-surface-variant hover:text-primary-dark active:scale-95 transition-all flex items-center justify-center cursor-pointer"
               type="button"
             >
               <MaterialIcon name="arrow_back" className="text-[22px]" />
@@ -254,14 +258,14 @@ export function PublicProfileView({ handle }: PublicProfileViewProps) {
               <span className="text-base leading-6 font-semibold text-on-surface tracking-tight truncate">
                 {creator ? creator.name : `@${slug}`}
               </span>
-              <span className="text-[11px] leading-3.5 text-on-surface-variant font-medium">
+              <span className="text-xs leading-4 text-on-surface-variant font-medium">
                 {creator ? creator.handle : ""}
               </span>
             </div>
             <button
               aria-label="Share Creator Profile"
               onClick={handleShareProfile}
-              className="w-10 h-10 rounded-full bg-surface-container-low text-on-surface-variant hover:text-primary-dark active:scale-95 transition-all flex items-center justify-center cursor-pointer"
+              className="w-12 h-12 rounded-full bg-surface-container-low text-on-surface-variant hover:text-primary-dark active:scale-95 transition-all flex items-center justify-center cursor-pointer"
               type="button"
             >
               <MaterialIcon name="ios_share" className="text-xl" />

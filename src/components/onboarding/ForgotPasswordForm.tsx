@@ -26,19 +26,13 @@ export function ForgotPasswordForm() {
         email: string;
         next_step: string;
         message: string;
-        verification_code_preview?: string | null;
       }>("/auth/forgot-password", {
         method: "POST",
         data: { email: targetEmail.trim().toLowerCase() },
       }),
     onSuccess: (res) => {
-      const codeQuery = res.verification_code_preview
-        ? `&code=${encodeURIComponent(res.verification_code_preview)}`
-        : "";
       setTimeout(() => {
-        router.push(
-          `/reset-password?email=${encodeURIComponent(res.email)}${codeQuery}`
-        );
+        router.push(`/reset-password?email=${encodeURIComponent(res.email)}`);
       }, 950);
     },
   });
@@ -67,7 +61,7 @@ export function ForgotPasswordForm() {
           <Link
             href="/auth"
             aria-label="Back to Log In"
-            className="w-10 h-10 rounded-full bg-surface-container flex items-center justify-center text-primary-dark transition-colors active:bg-surface-container-high"
+            className="w-12 h-12 rounded-full bg-surface-container flex items-center justify-center text-primary-dark transition-colors active:bg-surface-container-high"
           >
             <MaterialIcon name="arrow_back" className="text-xl" />
           </Link>
@@ -79,7 +73,7 @@ export function ForgotPasswordForm() {
               Barakah
             </span>
           </div>
-          <div aria-hidden="true" className="w-10 h-10" />
+          <div aria-hidden="true" className="w-12 h-12" />
         </div>
 
         {/* Decorative Calm Illustration / Visual Emblem */}
@@ -115,7 +109,6 @@ export function ForgotPasswordForm() {
           {errorMsg && (
             <ErrorState
               compact
-              title="Reset link issue"
               message={errorMsg}
               onRetry={() => resetMutation.reset()}
               retryLabel="Try again"

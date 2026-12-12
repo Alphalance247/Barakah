@@ -15,7 +15,7 @@ export function QueryProvider({ children }: QueryProviderProps) {
           queries: {
             staleTime: 0,
             refetchOnMount: "always",
-            refetchOnWindowFocus: true,
+            refetchOnWindowFocus: false,
             retry: 1,
           },
           mutations: {

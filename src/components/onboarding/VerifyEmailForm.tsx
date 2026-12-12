@@ -21,13 +21,9 @@ export function VerifyEmailForm() {
 
   const initialEmail =
     searchParams.get("email") || storedUser?.email || "";
-  const initialDevCode = searchParams.get("code") || "";
 
   const [email] = useState(initialEmail);
-  const [code, setCode] = useState(initialDevCode);
-  const [devCodeHint, setDevCodeHint] = useState<string | null>(
-    initialDevCode || null
-  );
+  const [code, setCode] = useState("");
   const [resendMessage, setResendMessage] = useState<string | null>(null);
 
   const verifyMutation = useMutation({
@@ -58,7 +54,6 @@ export function VerifyEmailForm() {
       apiRequest<{
         status: string;
         message: string;
-        verification_code_preview?: string | null;
       }>("/auth/resend-verification", {
         method: "POST",
         data: {
@@ -68,10 +63,7 @@ export function VerifyEmailForm() {
       }),
     onSuccess: (res) => {
       setResendMessage(res.message);
-      if (res.verification_code_preview) {
-        setDevCodeHint(res.verification_code_preview);
-        setCode(res.verification_code_preview);
-      }
+      setCode("");
     },
   });
 
@@ -96,7 +88,7 @@ export function VerifyEmailForm() {
           <Link
             href="/auth"
             aria-label="Back to Sign Up"
-            className="w-10 h-10 rounded-full bg-surface-container flex items-center justify-center text-primary-dark transition-colors active:bg-surface-container-high"
+            className="w-12 h-12 rounded-full bg-surface-container flex items-center justify-center text-primary-dark transition-colors active:bg-surface-container-high"
           >
             <MaterialIcon name="arrow_back" className="text-xl" />
           </Link>
@@ -110,7 +102,7 @@ export function VerifyEmailForm() {
               Verify Email
             </span>
           </div>
-          <div aria-hidden="true" className="w-10 h-10" />
+          <div aria-hidden="true" className="w-12 h-12" />
         </header>
 
         {/* Visual Emblem */}
@@ -138,43 +130,10 @@ export function VerifyEmailForm() {
           </p>
         </div>
 
-        {/* Local Dev Convenience Banner (also inspectable in Django Admin) */}
-        {devCodeHint && (
-          <div className="mb-4 p-3.5 rounded-xl bg-secondary-fixed/60 border border-secondary/20 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <MaterialIcon
-                name="auto_awesome"
-                filled
-                className="text-on-secondary-fixed-variant text-lg shrink-0"
-              />
-              <div className="flex flex-col text-left">
-                <span className="text-[11px] leading-3.5 font-semibold uppercase tracking-wider text-on-secondary-fixed-variant">
-                  Local Dev Verification Code
-                </span>
-                <span className="text-xs leading-4 text-on-surface font-medium mt-0.5">
-                  Code:{" "}
-                  <strong className="font-bold tracking-widest text-primary-dark">
-                    {devCodeHint}
-                  </strong>{" "}
-                  (also in Django Admin)
-                </span>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setCode(devCodeHint)}
-              className="px-3 py-1 rounded-full bg-primary-dark text-on-primary text-[11px] font-semibold shrink-0 cursor-pointer"
-            >
-              Use Code
-            </button>
-          </div>
-        )}
-
         {errorMsg && (
           <div className="mb-4">
             <ErrorState
               compact
-              title="Verification issue"
               message={errorMsg}
               onRetry={() => {
                 verifyMutation.reset();

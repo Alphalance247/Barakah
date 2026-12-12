@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { MaterialIcon } from "@/components/common/MaterialIcon";
@@ -10,8 +10,41 @@ import {
   isUserAuthenticated,
 } from "@/lib/apiClient";
 
-const DEFAULT_AUTH_AVATAR =
-  "https://lh3.googleusercontent.com/aida-public/AB6AXuCPYoKOKjG5dXlYYIr9sS6TQKSgFzdvaVx6MFKwKvD7g86Eo_ruS3W6OkcmEQYDqRWXJHMq3k9SjuB2YacENIJD6ugSRn0vNexCipfHHexs6JbyCYoSU0s3qcbZvxkEL9edtG9qy3KDbQf3yJAwOL9FhqcQl8ppQIXKJVNFmMbhw8Ckv7JjT2v_FGiCHsYD5bPfZql03b6AvOvl1bkV0trJgljdBohVT4cq3WH7kCs";
+function sanitizeAvatarUrl(url?: string | null): string {
+  const trimmed = (url || "").trim();
+  if (
+    !trimmed ||
+    trimmed.startsWith("data:") ||
+    trimmed.includes("lh3.googleusercontent.com/aida-public")
+  ) {
+    return "";
+  }
+  return trimmed;
+}
+
+function subscribeAuthSnapshot(onStoreChange: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener("barakah-profile-updated", onStoreChange);
+  return () => {
+    window.removeEventListener("barakah-profile-updated", onStoreChange);
+  };
+}
+
+function getClientAuthSnapshot(): string {
+  if (typeof window === "undefined") return "";
+  const authed = isUserAuthenticated();
+  if (!authed) return "guest";
+  const u = getCookieAuthUser();
+  return JSON.stringify({
+    authed: true,
+    avatar: sanitizeAvatarUrl(u?.avatar_url),
+    name: u?.full_name || u?.username || "",
+  });
+}
+
+function getServerAuthSnapshot(): string {
+  return "";
+}
 
 export interface UserAvatarButtonProps {
   /**
@@ -30,24 +63,30 @@ export function UserAvatarButton({
   variant = "light",
   className = "",
 }: UserAvatarButtonProps) {
-  const [mounted, setMounted] = useState(false);
-  const [isAuthed, setIsAuthed] = useState(false);
-  const [cookieAvatar, setCookieAvatar] = useState<string | null>(null);
+  const authSnapshot = useSyncExternalStore(
+    subscribeAuthSnapshot,
+    getClientAuthSnapshot,
+    getServerAuthSnapshot
+  );
 
-  useEffect(() => {
-    const syncAuth = () => {
-      const authed = isUserAuthenticated();
-      setIsAuthed(authed);
-      const u = getCookieAuthUser();
-      setCookieAvatar(u?.avatar_url || null);
-    };
-    syncAuth();
-    setMounted(true);
-    window.addEventListener("barakah-profile-updated", syncAuth);
-    return () => {
-      window.removeEventListener("barakah-profile-updated", syncAuth);
-    };
-  }, []);
+  const mounted = authSnapshot !== "";
+  let isAuthed = false;
+  let cookieAvatar = "";
+  let cookieName = "";
+  if (authSnapshot && authSnapshot !== "guest") {
+    try {
+      const parsed = JSON.parse(authSnapshot) as {
+        authed?: boolean;
+        avatar?: string;
+        name?: string;
+      };
+      isAuthed = Boolean(parsed.authed);
+      cookieAvatar = parsed.avatar || "";
+      cookieName = parsed.name || "";
+    } catch {
+      isAuthed = false;
+    }
+  }
 
   const profileQuery = useQuery({
     queryKey: ["my-profile"],
@@ -67,15 +106,15 @@ export function UserAvatarButton({
         title="Guest Mode — Tap to Sign In"
         className={
           variant === "dark"
-            ? `h-8 px-2.5 rounded-full bg-black/45 backdrop-blur-md border border-white/20 text-white/95 flex items-center gap-1.5 shrink-0 hover:bg-black/60 active:scale-95 transition-all ${className}`
-            : `h-8 px-2.5 rounded-full bg-surface-container text-primary-dark border border-primary-dark/15 flex items-center gap-1 shrink-0 hover:bg-surface-container-high active:scale-95 transition-all ${className}`
+            ? `min-h-12 px-3.5 rounded-full bg-black/45 backdrop-blur-md border border-white/20 text-white/95 flex items-center gap-1.5 shrink-0 hover:bg-black/60 active:scale-95 transition-all ${className}`
+            : `min-h-12 px-3.5 rounded-full bg-surface-container text-primary-dark border border-primary-dark/15 flex items-center gap-1.5 shrink-0 hover:bg-surface-container-high active:scale-95 transition-all ${className}`
         }
       >
         <MaterialIcon
           name="person"
-          className={variant === "dark" ? "text-base text-secondary-container" : "text-base text-primary-dark"}
+          className={variant === "dark" ? "text-lg text-secondary-container" : "text-lg text-primary-dark"}
         />
-        <span className="text-[11px] leading-3.5 font-semibold tracking-tight">
+        <span className="text-sm leading-none font-semibold tracking-tight">
           Guest
         </span>
       </Link>
@@ -83,24 +122,36 @@ export function UserAvatarButton({
   }
 
   const avatarSrc =
-    profileQuery.data?.avatar_url || cookieAvatar || DEFAULT_AUTH_AVATAR;
+    sanitizeAvatarUrl(profileQuery.data?.avatar_url) || cookieAvatar;
+  const displayName = profileQuery.data?.full_name || cookieName || "Profile";
+  const initial = displayName.trim().charAt(0).toUpperCase() || "B";
 
   return (
     <Link
       href="/profile"
       aria-label="Your Profile"
-      title={profileQuery.data?.full_name || "Your Profile"}
+      title={displayName}
       className={
         variant === "dark"
-          ? `w-8 h-8 rounded-full border border-white/25 overflow-hidden shrink-0 cursor-pointer active:scale-95 transition-transform ${className}`
-          : `flex items-center justify-center p-0.5 rounded-full hover:opacity-90 transition-opacity shrink-0 ${className}`
+          ? `min-w-12 min-h-12 rounded-full flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-transform ${className}`
+          : `min-w-12 min-h-12 flex items-center justify-center rounded-full hover:opacity-90 transition-opacity shrink-0 ${className}`
       }
     >
-      <img
-        alt={profileQuery.data?.full_name || "Profile"}
-        className="w-8 h-8 rounded-full object-cover"
-        src={avatarSrc}
-      />
+      {avatarSrc ? (
+        <img
+          alt={displayName}
+          className={
+            variant === "dark"
+              ? "w-9 h-9 rounded-full object-cover border border-white/25"
+              : "w-9 h-9 rounded-full object-cover"
+          }
+          src={avatarSrc}
+        />
+      ) : (
+        <span className="w-9 h-9 rounded-full bg-primary-dark text-on-primary text-sm font-bold flex items-center justify-center border border-white/20">
+          {initial}
+        </span>
+      )}
     </Link>
   );
 }

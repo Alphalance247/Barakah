@@ -1,9 +1,19 @@
 "use client";
 
-import { useState, useRef, useEffect, useCallback } from "react";
+import {
+  useState,
+  useRef,
+  useEffect,
+  useCallback,
+  useSyncExternalStore,
+} from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { AllCaughtUpView } from "./AllCaughtUpView";
 import { CommentsSheet } from "@/components/comments";
 import { BottomNav } from "@/components/layout/BottomNav";
@@ -15,7 +25,6 @@ import { UserAvatarButton } from "@/components/common/UserAvatarButton";
 import {
   EmptyState,
   ErrorState,
-  LoadingSpinnerState,
   VideoStreamStatusOverlay,
 } from "@/components/common/UIStates";
 import {
@@ -31,6 +40,7 @@ import {
 
 export interface BackendFeedClip {
   id: string;
+  slot_index?: number;
   title?: string;
   video_src: string;
   cdn_video_src?: string;
@@ -38,7 +48,9 @@ export interface BackendFeedClip {
   scholar: string;
   scholar_slug: string;
   speaker_citation?: string;
-  uploader_email?: string;
+  topic_label?: string;
+  is_own_upload?: boolean;
+  is_verified?: boolean;
   institute: string;
   avatar: string;
   arabic_ayah: string;
@@ -51,6 +63,7 @@ export interface BackendFeedClip {
   reshares_count?: number;
   is_liked?: boolean;
   is_saved?: boolean;
+  is_reshared?: boolean;
   is_following?: boolean;
   duration_seconds?: number;
   max_duration_seconds: number;
@@ -60,9 +73,18 @@ export interface FiniteFeedApiResponse {
   tab: "explore" | "following";
   daily_limit: number;
   extra_quota_granted: number;
+  max_daily_extra_quota?: number;
+  can_extend_today?: boolean;
   effective_limit: number;
   watched_today: number;
+  carried_watched_count?: number;
   remaining_today: number;
+  total_deck_count?: number;
+  cursor?: number;
+  next_cursor?: number | null;
+  has_more?: boolean;
+  resume_slot_index?: number;
+  initial_local_index?: number;
   is_caught_up: boolean;
   fajr_cycle_date: string;
   cdn_enabled: boolean;
@@ -70,6 +92,15 @@ export interface FiniteFeedApiResponse {
   reset_time_label: string;
   clips: BackendFeedClip[];
 }
+
+const FEED_PAGE_SIZE = 10;
+
+// Module-level session memory so navigating away (`/profile`, `/saved`) and returning
+// restores your exact scroll slot immediately without losing earlier clips in the deck
+const savedScrollIndexByTab: Record<"explore" | "following", number | null> = {
+  explore: null,
+  following: null,
+};
 
 function formatCompactCount(num: number): string {
   if (num >= 1000) {
@@ -86,19 +117,85 @@ function formatTimeMMSS(seconds: number): string {
   return `${mins}:${String(secs).padStart(2, "0")}`;
 }
 
+/**
+ * Instagram Reels-inspired dark shimmer + dual-ring spinner slide shown
+ * during initial load or if a user fast-scrolls to the end of a 10-clip batch
+ * on a slow connection while the next 10 clips are streaming in.
+ */
+function InstagramReelShimmerSlide({
+  label = "Loading next reflections...",
+}: {
+  label?: string;
+}) {
+  return (
+    <div className="snap-start shrink-0 relative w-full h-dvh overflow-hidden bg-black select-none flex flex-col justify-between">
+      {/* Subtle Ambient Shimmer Backdrop */}
+      <div className="absolute inset-0 bg-linear-to-b from-zinc-900/90 via-zinc-950 to-black animate-pulse" />
+
+      {/* Top Header Skeleton */}
+      <div className="relative z-10 px-4 py-3.5 flex items-center justify-between">
+        <div className="flex items-center gap-4">
+          <div className="h-4 w-16 rounded-full bg-white/12 animate-pulse" />
+          <div className="h-4 w-14 rounded-full bg-white/18 animate-pulse" />
+        </div>
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-full bg-white/10 animate-pulse" />
+          <div className="w-8 h-8 rounded-full bg-white/10 animate-pulse" />
+          <div className="w-8 h-8 rounded-full bg-white/14 animate-pulse" />
+        </div>
+      </div>
+
+      {/* Center Instagram-Style Crisp Spinner */}
+      <div className="relative z-10 flex flex-col items-center justify-center gap-3 px-6">
+        <div className="relative w-11 h-11 flex items-center justify-center">
+          <span className="absolute inset-0 rounded-full border-2 border-white/15" />
+          <span className="absolute inset-0 rounded-full border-2 border-t-secondary-container border-r-primary-fixed border-b-transparent border-l-transparent animate-spin" />
+        </div>
+        <span className="text-xs font-medium text-white/75 tracking-wide">
+          {label}
+        </span>
+      </div>
+
+      {/* Right Action Rail & Bottom Creator Caption Shimmer Skeletons */}
+      <div className="relative z-10 pb-24 px-4 flex items-end justify-between">
+        <div className="flex flex-col gap-2.5 w-[72%]">
+          <div className="flex items-center gap-2.5">
+            <div className="w-10 h-10 rounded-full bg-white/15 animate-pulse shrink-0" />
+            <div className="flex flex-col gap-1.5 flex-1">
+              <div className="h-3.5 w-28 rounded-full bg-white/18 animate-pulse" />
+              <div className="h-2.5 w-20 rounded-full bg-white/10 animate-pulse" />
+            </div>
+          </div>
+          <div className="h-3 w-full rounded-full bg-white/14 animate-pulse" />
+          <div className="h-3 w-3/4 rounded-full bg-white/10 animate-pulse" />
+        </div>
+
+        <div className="flex flex-col items-center gap-4 pr-0.5">
+          <div className="w-11 h-11 rounded-full bg-white/12 animate-pulse" />
+          <div className="w-11 h-11 rounded-full bg-white/12 animate-pulse" />
+          <div className="w-11 h-11 rounded-full bg-white/12 animate-pulse" />
+          <div className="w-11 h-11 rounded-full bg-white/12 animate-pulse" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export interface SingleReelStageProps {
   clip: BackendFeedClip;
   index: number;
   isActive: boolean;
   shouldPreload: boolean;
+  preloadMode?: "auto" | "metadata" | "none";
   isMuted: boolean;
+  isCommentsOpen?: boolean;
   feedTab?: "following" | "explore";
   remainingQuotaBadge?: string;
   customTopBar?: React.ReactNode;
   onChangeFeedTab?: (tab: "following" | "explore") => void;
   onToggleMute: () => void;
   onOpenComments: (clip: BackendFeedClip) => void;
-  onClipWatched?: (clipId: string) => void;
+  onClipWatched?: (clipId: string, slotIndex?: number) => void;
   onClipEndedOrCapped: () => void;
   onShowToast: (msg: string) => void;
   onRequireLogin: () => void;
@@ -108,8 +205,11 @@ export function SingleReelStage({
   clip,
   isActive,
   shouldPreload,
+  preloadMode,
   isMuted,
+  isCommentsOpen = false,
   feedTab = "explore",
+  remainingQuotaBadge,
   customTopBar,
   onChangeFeedTab,
   onToggleMute,
@@ -124,6 +224,14 @@ export function SingleReelStage({
   const rafRef = useRef<number | null>(null);
   const hasEndedRef = useRef(false);
   const hasReportedWatchedRef = useRef(false);
+  const maxWatchedSecondsRef = useRef(0);
+  const isCommentsOpenRef = useRef(isCommentsOpen);
+  const onClipWatchedRef = useRef(onClipWatched);
+
+  useEffect(() => {
+    isCommentsOpenRef.current = isCommentsOpen;
+    onClipWatchedRef.current = onClipWatched;
+  }, [isCommentsOpen, onClipWatched]);
 
   const [isPlaying, setIsPlaying] = useState(true);
   const [isVideoFrameReady, setIsVideoFrameReady] = useState(false);
@@ -141,7 +249,7 @@ export function SingleReelStage({
   const [likesCount, setLikesCount] = useState(clip.likes_count);
   const [isBookmarked, setIsBookmarked] = useState(Boolean(clip.is_saved));
   const [savesCount, setSavesCount] = useState(clip.saves_count);
-  const [isReshared, setIsReshared] = useState(false);
+  const [isReshared, setIsReshared] = useState(Boolean(clip.is_reshared));
   const [resharesCount, setResharesCount] = useState(clip.reshares_count ?? 0);
   const [commentsCount, setCommentsCount] = useState(clip.comments_count);
   const [isFollowing, setIsFollowing] = useState(Boolean(clip.is_following));
@@ -150,25 +258,19 @@ export function SingleReelStage({
     "ready" | "buffering" | "network-error"
   >("ready");
 
-  useEffect(() => {
+  const clipSyncKey = `${clip.id}|${Boolean(clip.is_liked)}|${clip.likes_count}|${Boolean(clip.is_saved)}|${clip.saves_count}|${Boolean(clip.is_reshared)}|${clip.reshares_count ?? 0}|${clip.comments_count}|${Boolean(clip.is_following)}`;
+  const [prevClipSyncKey, setPrevClipSyncKey] = useState(clipSyncKey);
+  if (clipSyncKey !== prevClipSyncKey) {
+    setPrevClipSyncKey(clipSyncKey);
     setIsLiked(Boolean(clip.is_liked));
     setLikesCount(clip.likes_count);
     setIsBookmarked(Boolean(clip.is_saved));
     setSavesCount(clip.saves_count);
+    setIsReshared(Boolean(clip.is_reshared));
     setResharesCount(clip.reshares_count ?? 0);
     setCommentsCount(clip.comments_count);
     setIsFollowing(Boolean(clip.is_following));
-    hasReportedWatchedRef.current = false;
-  }, [
-    clip.id,
-    clip.is_liked,
-    clip.likes_count,
-    clip.is_saved,
-    clip.saves_count,
-    clip.reshares_count,
-    clip.comments_count,
-    clip.is_following,
-  ]);
+  }
 
   // Listen for real-time WebSocket / BroadcastChannel updates on this clip
   useRealtimeInteractions(
@@ -187,7 +289,7 @@ export function SingleReelStage({
         ) {
           setResharesCount(ev.payload.reshares_count);
         } else if (
-          ev.type === "comment_created" &&
+          (ev.type === "comment_created" || ev.type === "comment_deleted") &&
           typeof ev.payload.comments_count === "number"
         ) {
           setCommentsCount(ev.payload.comments_count);
@@ -197,7 +299,6 @@ export function SingleReelStage({
     )
   );
 
-  // Compute exact effective duration from the <video> element's true metadata (capped at 120s / 2 minutes)
   const syncEffectiveDuration = useCallback((): number => {
     const vid = videoRef.current;
     if (vid && Number.isFinite(vid.duration) && vid.duration > 0.5) {
@@ -227,6 +328,9 @@ export function SingleReelStage({
             : actualDuration;
 
         const nowTime = Math.min(vid.currentTime, effDuration);
+        if (nowTime > maxWatchedSecondsRef.current) {
+          maxWatchedSecondsRef.current = nowTime;
+        }
         setCurrentTime(nowTime);
 
         if (effDuration > 0) {
@@ -234,26 +338,35 @@ export function SingleReelStage({
           setProgressPercent(pct >= 99.2 ? 100 : pct);
         }
 
-        // Record clip as watched in `DailyWatchSession` once the viewer has watched at least 3 seconds (or 40% of a very short clip)
+        // Mark this deck slot watched once viewer has watched >= 50% of the clip (capped at 10s for longer clips)
         if (
-          onClipWatched &&
+          onClipWatchedRef.current &&
           !hasReportedWatchedRef.current &&
-          nowTime >= Math.min(3, effDuration * 0.4)
+          nowTime >= Math.min(10, effDuration * 0.5)
         ) {
           hasReportedWatchedRef.current = true;
-          onClipWatched(clip.id);
+          onClipWatchedRef.current(clip.id, clip.slot_index);
         }
 
         // Enforce strict 2-minute (120s) cutoff or exact video end
         if (vid.currentTime >= effDuration - 0.04 && !hasEndedRef.current) {
+          if (onClipWatchedRef.current && !hasReportedWatchedRef.current) {
+            hasReportedWatchedRef.current = true;
+            onClipWatchedRef.current(clip.id, clip.slot_index);
+          }
+          // While user is reading or typing comments, seamlessly loop the current clip & audio
+          if (isCommentsOpenRef.current) {
+            vid.currentTime = 0;
+            setCurrentTime(0);
+            setProgressPercent(0);
+            vid.play().catch(() => {});
+            rafRef.current = requestAnimationFrame(updateProgressLoop);
+            return;
+          }
           hasEndedRef.current = true;
           setProgressPercent(100);
           vid.pause();
-          if (onClipWatched && !hasReportedWatchedRef.current) {
-            hasReportedWatchedRef.current = true;
-            onClipWatched(clip.id);
-          }
-          onClipEndedOrCapped();
+          setIsPlaying(false);
           return;
         }
       }
@@ -267,17 +380,21 @@ export function SingleReelStage({
         rafRef.current = null;
       }
     };
-  }, [isActive, isPlaying, actualDuration, clip.id, onClipWatched, onClipEndedOrCapped]);
+  }, [isActive, isPlaying, actualDuration, clip.id, clip.slot_index, onClipEndedOrCapped]);
 
-  // Sync play/pause when user scrolls this reel into or out of view
+  // Sync play/pause STRICTLY when `isActive` changes (never re-triggered by metadata or profile updates)
   useEffect(() => {
     const vid = videoRef.current;
     if (!vid) return;
 
     if (isActive) {
       hasEndedRef.current = false;
-      syncEffectiveDuration();
-      if (vid.currentTime >= actualDuration - 0.1) {
+      maxWatchedSecondsRef.current = 0;
+      const dur =
+        Number.isFinite(vid.duration) && vid.duration > 0.5
+          ? Math.min(vid.duration, MAX_CLIP_DURATION_SECONDS)
+          : actualDuration;
+      if (vid.currentTime >= dur - 0.1) {
         vid.currentTime = 0;
         setCurrentTime(0);
         setProgressPercent(0);
@@ -290,13 +407,26 @@ export function SingleReelStage({
         })
         .catch(() => setIsPlaying(false));
     } else {
+      // If user watched at least 2.5s before swiping away, record slot completion
+      if (
+        onClipWatchedRef.current &&
+        !hasReportedWatchedRef.current &&
+        maxWatchedSecondsRef.current >= 2.5
+      ) {
+        hasReportedWatchedRef.current = true;
+        onClipWatchedRef.current(clip.id, clip.slot_index);
+      }
       vid.pause();
       vid.currentTime = 0;
-      setCurrentTime(0);
-      setProgressPercent(0);
-      setIsPlaying(false);
+      const frameId = requestAnimationFrame(() => {
+        setCurrentTime(0);
+        setProgressPercent(0);
+        setIsPlaying(false);
+      });
+      return () => cancelAnimationFrame(frameId);
     }
-  }, [isActive, actualDuration, syncEffectiveDuration]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isActive]);
 
   const handleLoadedMetadata = () => {
     syncEffectiveDuration();
@@ -307,17 +437,27 @@ export function SingleReelStage({
     const vid = videoRef.current;
     if (!vid) return;
     const effDuration = syncEffectiveDuration();
+    if (vid.currentTime > maxWatchedSecondsRef.current) {
+      maxWatchedSecondsRef.current = vid.currentTime;
+    }
 
     if (vid.currentTime >= effDuration && !hasEndedRef.current) {
+      if (onClipWatchedRef.current && !hasReportedWatchedRef.current) {
+        hasReportedWatchedRef.current = true;
+        onClipWatchedRef.current(clip.id, clip.slot_index);
+      }
+      if (isCommentsOpenRef.current) {
+        vid.currentTime = 0;
+        setCurrentTime(0);
+        setProgressPercent(0);
+        vid.play().catch(() => {});
+        return;
+      }
       hasEndedRef.current = true;
       setProgressPercent(100);
       setCurrentTime(effDuration);
       vid.pause();
-      if (onClipWatched && !hasReportedWatchedRef.current) {
-        hasReportedWatchedRef.current = true;
-        onClipWatched(clip.id);
-      }
-      onClipEndedOrCapped();
+      setIsPlaying(false);
       return;
     }
 
@@ -333,16 +473,24 @@ export function SingleReelStage({
 
   const handleVideoEnded = () => {
     if (hasEndedRef.current) return;
+    if (onClipWatchedRef.current && !hasReportedWatchedRef.current) {
+      hasReportedWatchedRef.current = true;
+      onClipWatchedRef.current(clip.id, clip.slot_index);
+    }
+    if (isCommentsOpenRef.current) {
+      const vid = videoRef.current;
+      if (vid) {
+        vid.currentTime = 0;
+        setCurrentTime(0);
+        setProgressPercent(0);
+        vid.play().catch(() => {});
+      }
+      return;
+    }
     hasEndedRef.current = true;
     setProgressPercent(100);
     setCurrentTime(actualDuration);
-    if (onClipWatched && !hasReportedWatchedRef.current) {
-      hasReportedWatchedRef.current = true;
-      onClipWatched(clip.id);
-    }
-    setTimeout(() => {
-      onClipEndedOrCapped();
-    }, 120);
+    setIsPlaying(false);
   };
 
   const handleSeekBarClick = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -361,7 +509,7 @@ export function SingleReelStage({
     hasEndedRef.current = false;
   };
 
-  const handleRetryVideoStream = () => {
+  const handleRetryVideoStream = useCallback(() => {
     const vid = videoRef.current;
     if (!vid) return;
     setStreamState("buffering");
@@ -376,7 +524,39 @@ export function SingleReelStage({
       .catch(() => {
         setStreamState("network-error");
       });
-  };
+  }, []);
+
+  // Detect prolonged buffering/stalls (8s timeout or offline) and auto-resume when connection returns
+  useEffect(() => {
+    if (!isActive || streamState !== "buffering") return;
+    const isCurrentlyOffline =
+      typeof navigator !== "undefined" && !navigator.onLine;
+    const timer = setTimeout(
+      () => {
+        if (typeof navigator !== "undefined" && !navigator.onLine) {
+          setStreamState("network-error");
+          return;
+        }
+        const vid = videoRef.current;
+        if (vid && vid.readyState < 3) {
+          setStreamState("network-error");
+        }
+      },
+      isCurrentlyOffline ? 0 : 8000
+    );
+    return () => clearTimeout(timer);
+  }, [isActive, streamState]);
+
+  useEffect(() => {
+    if (!isActive) return;
+    const handleOnline = () => {
+      if (streamState !== "ready") {
+        handleRetryVideoStream();
+      }
+    };
+    window.addEventListener("online", handleOnline);
+    return () => window.removeEventListener("online", handleOnline);
+  }, [isActive, streamState, handleRetryVideoStream]);
 
   const handleTogglePlay = () => {
     const vid = videoRef.current;
@@ -399,21 +579,25 @@ export function SingleReelStage({
     setTimeout(() => setShowPlayBadge(false), 650);
   };
 
-  // Canonical uploader slug from the backend
   const targetScholarSlug =
     clip.scholar_slug || resolveCreatorSlug(clip.scholar);
   const cookieUser = getCookieAuthUser();
   const isOwnUpload = Boolean(
-    cookieUser &&
-      ((cookieUser.username &&
-        cookieUser.username.toLowerCase() === targetScholarSlug.toLowerCase()) ||
-        (clip.uploader_email &&
-          cookieUser.email &&
-          cookieUser.email.toLowerCase() === clip.uploader_email.toLowerCase()))
+    clip.is_own_upload ||
+      (cookieUser?.username &&
+        cookieUser.username.toLowerCase() === targetScholarSlug.toLowerCase())
   );
 
-  // Database + Real-Time Like mutation
-  const likeMutation = useMutation({
+  const likeMutation = useMutation<
+    {
+      status: string;
+      clip_id: string;
+      is_liked: boolean;
+      likes_count: number;
+    },
+    Error,
+    { prevLiked: boolean; prevCount: number }
+  >({
     mutationFn: () =>
       apiRequest<{
         status: string;
@@ -425,10 +609,23 @@ export function SingleReelStage({
       setIsLiked(res.is_liked);
       setLikesCount(res.likes_count);
     },
+    onError: (_err, ctx) => {
+      setIsLiked(ctx.prevLiked);
+      setLikesCount(ctx.prevCount);
+      onShowToast("Could not update like. Please try again.");
+    },
   });
 
-  // Database + Real-Time Bookmark mutation
-  const bookmarkMutation = useMutation({
+  const bookmarkMutation = useMutation<
+    {
+      status: string;
+      clip_id: string;
+      is_saved: boolean;
+      saves_count: number;
+    },
+    Error,
+    { prevSaved: boolean; prevCount: number }
+  >({
     mutationFn: () =>
       apiRequest<{
         status: string;
@@ -439,27 +636,61 @@ export function SingleReelStage({
     onSuccess: (res) => {
       setIsBookmarked(res.is_saved);
       setSavesCount(res.saves_count);
+      onShowToast(
+        res.is_saved ? "Saved to your Sanctuary" : "Removed from Saved"
+      );
       queryClient.invalidateQueries({ queryKey: ["saved"] });
       queryClient.invalidateQueries({ queryKey: ["my-profile"] });
       queryClient.invalidateQueries({ queryKey: ["library-catalog"] });
     },
+    onError: (_err, ctx) => {
+      setIsBookmarked(ctx.prevSaved);
+      setSavesCount(ctx.prevCount);
+      onShowToast("Could not update bookmark. Please try again.");
+    },
   });
 
-  // Database + Real-Time Reshare mutation
-  const reshareMutation = useMutation({
+  const reshareMutation = useMutation<
+    {
+      status: string;
+      clip_id: string;
+      is_reshared: boolean;
+      reshares_count: number;
+    },
+    Error,
+    { prevReshared: boolean; prevCount: number }
+  >({
     mutationFn: () =>
       apiRequest<{
         status: string;
         clip_id: string;
+        is_reshared: boolean;
         reshares_count: number;
       }>(`/interactions/clips/${clip.id}/reshare`, { method: "POST" }),
     onSuccess: (res) => {
+      setIsReshared(res.is_reshared);
       setResharesCount(res.reshares_count);
+      onShowToast(
+        res.is_reshared
+          ? "Re-shared reflection with your community"
+          : "Removed re-share"
+      );
+    },
+    onError: (_err, ctx) => {
+      setIsReshared(ctx.prevReshared);
+      setResharesCount(ctx.prevCount);
+      onShowToast("Could not update re-share. Please try again.");
     },
   });
 
-  // Database Creator Follow mutation using exact `clip.scholar_slug`
-  const followMutation = useMutation({
+  const followMutation = useMutation<
+    {
+      status: string;
+      is_following: boolean;
+    },
+    Error,
+    { prevFollowing: boolean }
+  >({
     mutationFn: () =>
       apiRequest<{
         status: string;
@@ -470,11 +701,20 @@ export function SingleReelStage({
       }),
     onSuccess: (res) => {
       setIsFollowing(res.is_following);
+      onShowToast(
+        res.is_following
+          ? `Following ${clip.scholar}`
+          : `Unfollowed ${clip.scholar}`
+      );
       queryClient.invalidateQueries({ queryKey: ["my-profile"] });
       queryClient.invalidateQueries({ queryKey: ["home-feed", "following"] });
       queryClient.invalidateQueries({
         queryKey: ["public-creator", targetScholarSlug],
       });
+    },
+    onError: (_err, ctx) => {
+      setIsFollowing(ctx.prevFollowing);
+      onShowToast("Could not update follow status. Please try again.");
     },
   });
 
@@ -482,7 +722,6 @@ export function SingleReelStage({
     clip.cdn_video_src || clip.video_src
   );
 
-  // Extract clean initials if no scholar portrait URL is mapped (never show another person's face)
   const scholarInitial =
     clip.scholar
       .replace(/^(Sh\.|Dr\.|Ustadh|Ustadha|Mufti|Shaykha|Shaykh)\s+/i, "")
@@ -498,12 +737,27 @@ export function SingleReelStage({
         src={resolvedVideoSrc}
         muted={isMuted}
         playsInline
-        preload={isActive || shouldPreload ? "auto" : "metadata"}
+        preload={preloadMode ?? (isActive || shouldPreload ? "auto" : "metadata")}
         loop={false}
         onLoadedData={() => setIsVideoFrameReady(true)}
         onLoadedMetadata={handleLoadedMetadata}
         onDurationChange={handleLoadedMetadata}
-        onWaiting={() => setStreamState("buffering")}
+        onWaiting={() => {
+          if (!isActive) return;
+          setStreamState(
+            typeof navigator !== "undefined" && !navigator.onLine
+              ? "network-error"
+              : "buffering"
+          );
+        }}
+        onStalled={() => {
+          if (!isActive) return;
+          setStreamState(
+            typeof navigator !== "undefined" && !navigator.onLine
+              ? "network-error"
+              : "buffering"
+          );
+        }}
         onCanPlay={() => {
           setIsVideoFrameReady(true);
           setStreamState("ready");
@@ -520,7 +774,6 @@ export function SingleReelStage({
         }`}
       />
 
-      {/* Video Buffering & Network Issue Reusable Overlay */}
       {streamState !== "ready" && (
         <VideoStreamStatusOverlay
           status={streamState}
@@ -537,12 +790,12 @@ export function SingleReelStage({
       {customTopBar ? (
         customTopBar
       ) : (
-        <header className="absolute top-0 inset-x-0 z-30 px-4 py-3 flex items-center justify-between">
-          <div className="flex items-center gap-5 text-base leading-6 select-none">
+        <header className="absolute top-0 inset-x-0 z-30 px-3 py-2 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-3 text-base leading-6 select-none">
             <button
               type="button"
               onClick={() => onChangeFeedTab?.("following")}
-              className={`relative py-1 flex flex-col items-center whitespace-nowrap transition-colors cursor-pointer ${
+              className={`relative min-h-12 px-2 flex flex-col items-center justify-center whitespace-nowrap transition-colors cursor-pointer ${
                 feedTab === "following"
                   ? "text-white font-bold"
                   : "text-white/70 hover:text-white font-medium"
@@ -550,14 +803,14 @@ export function SingleReelStage({
             >
               <span>Following</span>
               {feedTab === "following" && (
-                <span className="absolute -bottom-0.5 w-4 h-0.5 rounded-full bg-secondary-container" />
+                <span className="absolute bottom-2 w-4 h-0.5 rounded-full bg-secondary-container" />
               )}
             </button>
 
             <button
               type="button"
               onClick={() => onChangeFeedTab?.("explore")}
-              className={`relative py-1 flex flex-col items-center whitespace-nowrap transition-colors cursor-pointer ${
+              className={`relative min-h-12 px-2 flex flex-col items-center justify-center whitespace-nowrap transition-colors cursor-pointer ${
                 feedTab === "explore"
                   ? "text-white font-bold"
                   : "text-white/70 hover:text-white font-medium"
@@ -565,18 +818,29 @@ export function SingleReelStage({
             >
               <span>Explore</span>
               {feedTab === "explore" && (
-                <span className="absolute -bottom-0.5 w-4 h-0.5 rounded-full bg-secondary-container" />
+                <span className="absolute bottom-2 w-4 h-0.5 rounded-full bg-secondary-container" />
               )}
             </button>
           </div>
 
-          <div className="flex items-center gap-2.5 ml-auto">
+          <div className="flex items-center gap-1 ml-auto">
+            {remainingQuotaBadge && (
+              <span
+                className="px-2.5 py-1 rounded-full bg-black/40 backdrop-blur-md border border-white/12 text-xs leading-4 font-semibold text-white/90 tabular-nums"
+                title="Position in today's mindful reflection deck"
+              >
+                {remainingQuotaBadge}
+              </span>
+            )}
+
             <Link
               href="/library"
-              aria-label="Search Feed"
-              className="w-8 h-8 rounded-full bg-black/35 backdrop-blur-md border border-white/10 flex items-center justify-center text-white/90 active:scale-95 transition-transform"
+              aria-label="Search Library"
+              className="w-12 h-12 rounded-full flex items-center justify-center text-white/90 active:scale-95 transition-transform"
             >
-              <MaterialIcon name="search" className="text-lg" />
+              <span className="w-9 h-9 rounded-full bg-black/35 backdrop-blur-md border border-white/10 flex items-center justify-center">
+                <MaterialIcon name="search" className="text-lg" />
+              </span>
             </Link>
 
             <button
@@ -586,12 +850,14 @@ export function SingleReelStage({
                 e.stopPropagation();
                 onToggleMute();
               }}
-              className="w-8 h-8 rounded-full bg-black/35 backdrop-blur-md border border-white/10 flex items-center justify-center text-white/90 active:scale-95 transition-transform cursor-pointer"
+              className="w-12 h-12 rounded-full flex items-center justify-center text-white/90 active:scale-95 transition-transform cursor-pointer"
             >
-              <MaterialIcon
-                name={isMuted ? "volume_off" : "volume_up"}
-                className="text-[17px]"
-              />
+              <span className="w-9 h-9 rounded-full bg-black/35 backdrop-blur-md border border-white/10 flex items-center justify-center">
+                <MaterialIcon
+                  name={isMuted ? "volume_off" : "volume_up"}
+                  className="text-lg"
+                />
+              </span>
             </button>
 
             <UserAvatarButton variant="dark" />
@@ -620,7 +886,6 @@ export function SingleReelStage({
 
       {/* Right Edge Floating Action Rail */}
       <aside className="absolute right-3.5 bottom-24 z-30 flex flex-col items-center gap-3.5">
-        {/* 1. Like Action */}
         <button
           type="button"
           onClick={() => {
@@ -628,14 +893,16 @@ export function SingleReelStage({
               onRequireLogin();
               return;
             }
-            const nextLiked = !isLiked;
+            const prevLiked = isLiked;
+            const prevCount = likesCount;
+            const nextLiked = !prevLiked;
             setIsLiked(nextLiked);
-            setLikesCount((prev) => Math.max(0, prev + (nextLiked ? 1 : -1)));
-            likeMutation.mutate();
+            setLikesCount(Math.max(0, prevCount + (nextLiked ? 1 : -1)));
+            likeMutation.mutate({ prevLiked, prevCount });
           }}
-          className="flex flex-col items-center group focus:outline-none cursor-pointer"
+          className="min-w-12 min-h-12 flex flex-col items-center justify-center group focus:outline-none cursor-pointer"
         >
-          <div className="w-11 h-11 rounded-full bg-black/35 backdrop-blur-md border border-white/10 flex items-center justify-center text-white shadow-md active:scale-90 transition-all duration-200">
+          <div className="w-12 h-12 rounded-full bg-black/35 backdrop-blur-md border border-white/10 flex items-center justify-center text-white shadow-md active:scale-90 transition-all duration-200">
             <MaterialIcon
               name="favorite"
               className={`text-2xl drop-shadow-md transition-colors ${
@@ -651,13 +918,12 @@ export function SingleReelStage({
           </span>
         </button>
 
-        {/* 2. Comment Action */}
         <button
           type="button"
           onClick={() => onOpenComments(clip)}
-          className="flex flex-col items-center group focus:outline-none cursor-pointer"
+          className="min-w-12 min-h-12 flex flex-col items-center justify-center group focus:outline-none cursor-pointer"
         >
-          <div className="w-11 h-11 rounded-full bg-black/35 backdrop-blur-md border border-white/10 flex items-center justify-center text-white shadow-md active:scale-90 transition-all duration-200">
+          <div className="w-12 h-12 rounded-full bg-black/35 backdrop-blur-md border border-white/10 flex items-center justify-center text-white shadow-md active:scale-90 transition-all duration-200">
             <MaterialIcon
               name="chat_bubble"
               className="text-2xl drop-shadow-md"
@@ -668,7 +934,6 @@ export function SingleReelStage({
           </span>
         </button>
 
-        {/* 3. Bookmark / Save Button */}
         <button
           type="button"
           onClick={() => {
@@ -676,18 +941,17 @@ export function SingleReelStage({
               onRequireLogin();
               return;
             }
-            const nextSaved = !isBookmarked;
+            const prevSaved = isBookmarked;
+            const prevCount = savesCount;
+            const nextSaved = !prevSaved;
             setIsBookmarked(nextSaved);
-            setSavesCount((prev) => Math.max(0, prev + (nextSaved ? 1 : -1)));
-            onShowToast(
-              nextSaved ? "Saved to your Sanctuary" : "Removed from Saved"
-            );
-            bookmarkMutation.mutate();
+            setSavesCount(Math.max(0, prevCount + (nextSaved ? 1 : -1)));
+            bookmarkMutation.mutate({ prevSaved, prevCount });
           }}
           className="flex flex-col items-center group focus:outline-none cursor-pointer"
         >
           <div
-            className={`w-11 h-11 rounded-full backdrop-blur-md flex items-center justify-center shadow-lg active:scale-90 transition-all duration-200 ${
+            className={`w-12 h-12 rounded-full backdrop-blur-md flex items-center justify-center shadow-lg active:scale-90 transition-all duration-200 ${
               isBookmarked
                 ? "bg-secondary-container/90 border border-secondary-fixed/30 text-on-secondary-container"
                 : "bg-black/35 border border-white/10 text-white"
@@ -710,7 +974,6 @@ export function SingleReelStage({
           </span>
         </button>
 
-        {/* 4. Re-share Button */}
         <button
           type="button"
           aria-label="Re-share reflection"
@@ -719,21 +982,17 @@ export function SingleReelStage({
               onRequireLogin();
               return;
             }
-            const nextReshared = !isReshared;
+            const prevReshared = isReshared;
+            const prevCount = resharesCount;
+            const nextReshared = !prevReshared;
             setIsReshared(nextReshared);
-            if (nextReshared) {
-              setResharesCount((prev) => prev + 1);
-              reshareMutation.mutate();
-              onShowToast("Re-shared reflection with your community");
-            } else {
-              setResharesCount((prev) => Math.max(0, prev - 1));
-              onShowToast("Removed re-share");
-            }
+            setResharesCount(Math.max(0, prevCount + (nextReshared ? 1 : -1)));
+            reshareMutation.mutate({ prevReshared, prevCount });
           }}
           className="flex flex-col items-center group focus:outline-none cursor-pointer"
         >
           <div
-            className={`w-11 h-11 rounded-full backdrop-blur-md flex items-center justify-center shadow-md active:scale-90 transition-all duration-200 ${
+            className={`w-12 h-12 rounded-full backdrop-blur-md flex items-center justify-center shadow-md active:scale-90 transition-all duration-200 ${
               isReshared
                 ? "bg-primary-container/95 border border-primary-fixed/40 text-primary-fixed"
                 : "bg-black/35 border border-white/10 text-white"
@@ -750,16 +1009,30 @@ export function SingleReelStage({
           </span>
         </button>
 
-        {/* 5. External Share Action */}
         <button
           type="button"
-          onClick={() => onShowToast("Clip link copied to clipboard")}
-          className="flex flex-col items-center group focus:outline-none cursor-pointer"
+          onClick={async () => {
+            const shareUrl =
+              typeof window !== "undefined"
+                ? `${window.location.origin}/feed?clip=${encodeURIComponent(clip.id)}`
+                : "";
+            try {
+              if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+                await navigator.clipboard.writeText(shareUrl);
+                onShowToast("Clip link copied to clipboard");
+              } else {
+                onShowToast("Copy not supported in this browser");
+              }
+            } catch {
+              onShowToast("Could not copy clip link");
+            }
+          }}
+          className="min-w-12 min-h-12 flex flex-col items-center justify-center group focus:outline-none cursor-pointer"
         >
-          <div className="w-11 h-11 rounded-full bg-black/35 backdrop-blur-md border border-white/10 flex items-center justify-center text-white shadow-md active:scale-90 transition-all duration-200">
+          <div className="w-12 h-12 rounded-full bg-black/35 backdrop-blur-md border border-white/10 flex items-center justify-center text-white shadow-md active:scale-90 transition-all duration-200">
             <MaterialIcon name="share" className="text-2xl drop-shadow-md" />
           </div>
-          <span className="text-[11px] leading-3.5 text-white/95 mt-1 drop-shadow-md font-medium">
+          <span className="text-xs leading-4 text-white/95 mt-1 drop-shadow-md font-medium">
             Share
           </span>
         </button>
@@ -767,7 +1040,15 @@ export function SingleReelStage({
 
       {/* Bottom Content Overlay */}
       <div className="absolute bottom-24 left-0 right-18 z-25 px-4 flex flex-col gap-2 max-w-[84%]">
-        {/* Optional Authentic Ayah Banner — ONLY rendered when the clip genuinely carries a verified Ayah */}
+        {/* Required Topic Chip */}
+        {(clip.topic_label || clip.tags?.[0]) && (
+          <div className="self-start inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-primary-container/80 backdrop-blur-md border border-primary-fixed/25 text-[11px] leading-4 font-semibold text-primary-fixed tracking-wide">
+            <span>
+              {(clip.topic_label || clip.tags[0] || "").replace(/^#/, "")}
+            </span>
+          </div>
+        )}
+
         {clip.arabic_ayah && (
           <div className="self-start px-3 py-1 rounded-xl bg-black/45 backdrop-blur-md border border-white/15 flex items-center gap-2 max-w-full">
             <span
@@ -785,7 +1066,6 @@ export function SingleReelStage({
           </div>
         )}
 
-        {/* Creator Identity Row */}
         <div className="flex items-center gap-2.5">
           <Link
             href={`/creator/${targetScholarSlug}`}
@@ -802,26 +1082,34 @@ export function SingleReelStage({
                 {scholarInitial}
               </div>
             )}
-            <div className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-secondary-container border border-black/60 flex items-center justify-center overflow-hidden">
-              <MaterialIcon
-                name="check"
-                className="text-[10px] leading-none text-on-secondary-container font-bold"
-              />
-            </div>
+            {clip.is_verified && (
+              <div
+                title="Verified"
+                className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-secondary-container border border-black/60 flex items-center justify-center overflow-hidden"
+              >
+                <MaterialIcon
+                  name="check"
+                  className="text-[10px] leading-none text-on-secondary-container font-bold"
+                />
+              </div>
+            )}
           </Link>
 
           <Link
             href={`/creator/${targetScholarSlug}`}
             className="flex items-center gap-2 flex-wrap min-w-0 hover:underline decoration-white/70"
           >
-            <span className="text-sm leading-5 text-white font-bold drop-shadow-xs truncate">
+            <span className="text-base leading-6 text-white font-bold drop-shadow-xs truncate">
               {clip.scholar}
             </span>
-            <MaterialIcon
-              name="stars"
-              className="text-secondary-container text-base drop-shadow-xs shrink-0"
-              style={{ fontVariationSettings: "'FILL' 1" }}
-            />
+            {clip.is_verified && (
+              <MaterialIcon
+                name="verified"
+                filled
+                title="Verified clip"
+                className="text-secondary-container text-base drop-shadow-xs shrink-0"
+              />
+            )}
             {clip.institute && (
               <>
                 <span className="text-white/60 text-xs font-normal">•</span>
@@ -835,7 +1123,7 @@ export function SingleReelStage({
           {isOwnUpload ? (
             <Link
               href="/profile"
-              className="ml-1 px-2.5 py-0.5 rounded-full bg-white/15 hover:bg-white/25 text-white/90 border border-white/20 backdrop-blur-md text-[11px] leading-4 font-medium shrink-0 transition-colors"
+              className="ml-1 min-h-12 px-3.5 rounded-full bg-white/15 hover:bg-white/25 text-white/90 border border-white/20 backdrop-blur-md text-sm leading-5 font-medium shrink-0 inline-flex items-center transition-colors"
             >
               You
             </Link>
@@ -847,27 +1135,21 @@ export function SingleReelStage({
                   onRequireLogin();
                   return;
                 }
-                const nextFollow = !isFollowing;
-                setIsFollowing(nextFollow);
-                followMutation.mutate();
-                onShowToast(
-                  nextFollow
-                    ? `Following ${clip.scholar}`
-                    : `Unfollowed ${clip.scholar}`
-                );
+                const prevFollowing = isFollowing;
+                setIsFollowing(!prevFollowing);
+                followMutation.mutate({ prevFollowing });
               }}
-              className="ml-1 px-3 py-1 rounded-full bg-primary-container/80 hover:bg-primary-container text-primary-fixed border border-primary-fixed/30 backdrop-blur-md text-[11.5px] leading-4 font-semibold tracking-wide active:scale-95 transition-all shrink-0 flex items-center gap-1 shadow-2xs cursor-pointer"
+              className="ml-1 min-h-12 px-4 rounded-full bg-primary-container/80 hover:bg-primary-container text-primary-fixed border border-primary-fixed/30 backdrop-blur-md text-sm leading-5 font-semibold tracking-wide active:scale-95 transition-all shrink-0 flex items-center gap-1 shadow-2xs cursor-pointer"
             >
               <MaterialIcon
                 name={isFollowing ? "check" : "add"}
-                className="text-[13px]"
+                className="text-base"
               />
               <span>{isFollowing ? "Following" : "Follow"}</span>
             </button>
           )}
         </div>
 
-        {/* Optional Secondary Speaker Citation (when clip quotes/features a speaker distinct from the uploader) */}
         {clip.speaker_citation && (
           <div className="flex items-center gap-1.5 text-[11.5px] leading-4 text-secondary-fixed/95 font-medium drop-shadow-xs">
             <MaterialIcon name="record_voice_over" className="text-[13px]" />
@@ -875,32 +1157,30 @@ export function SingleReelStage({
           </div>
         )}
 
-        {/* Reel Caption / Title */}
         {isCaptionExpanded ? (
-          <div className="text-[13.5px] leading-relaxed text-white/95 drop-shadow-md pr-2">
+          <div className="text-base leading-6 text-white/95 drop-shadow-md pr-2">
             <span>{clip.caption} </span>
             <button
               type="button"
               onClick={() => setIsCaptionExpanded(false)}
-              className="font-semibold text-white/80 hover:text-white text-xs transition-colors cursor-pointer"
+              className="font-semibold text-white/85 hover:text-white text-sm transition-colors cursor-pointer"
             >
               See less
             </button>
           </div>
         ) : (
-          <div className="flex items-baseline gap-1 text-[13.5px] text-white/95 drop-shadow-md pr-2">
+          <div className="flex items-baseline gap-1.5 text-base leading-6 text-white/95 drop-shadow-md pr-2">
             <span className="truncate">{clip.caption}</span>
             <button
               type="button"
               onClick={() => setIsCaptionExpanded(true)}
-              className="font-semibold text-white/80 hover:text-white shrink-0 text-xs transition-colors cursor-pointer"
+              className="font-semibold text-white/85 hover:text-white shrink-0 text-sm transition-colors cursor-pointer"
             >
               See more
             </button>
           </div>
         )}
 
-        {/* Modern Audio / Sound Tag + Live Playback Elapsed/Duration Indicator */}
         <div className="flex items-center justify-between gap-2 text-white/85 pt-0.5">
           <div className="flex items-center gap-2 min-w-0">
             <MaterialIcon
@@ -917,7 +1197,7 @@ export function SingleReelStage({
         </div>
       </div>
 
-      {/* Accurate Scrubber Timeline Progress Bar (0% -> 100% matched to true video duration, clickable to seek) */}
+      {/* Accurate Scrubber Timeline Progress Bar */}
       <div
         role="progressbar"
         aria-valuenow={Math.round(progressPercent)}
@@ -937,6 +1217,24 @@ export function SingleReelStage({
   );
 }
 
+function subscribeOnlineStatus(onStoreChange: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener("online", onStoreChange);
+  window.addEventListener("offline", onStoreChange);
+  return () => {
+    window.removeEventListener("online", onStoreChange);
+    window.removeEventListener("offline", onStoreChange);
+  };
+}
+
+function getClientOfflineSnapshot(): boolean {
+  return typeof navigator !== "undefined" && !navigator.onLine;
+}
+
+function getServerOfflineSnapshot(): boolean {
+  return false;
+}
+
 interface HomeFeedViewProps {
   initialMode?: "feed" | "comments" | "caught-up";
   focusClipId?: string;
@@ -948,155 +1246,444 @@ export function HomeFeedView({
 }: HomeFeedViewProps) {
   const router = useRouter();
   const queryClient = useQueryClient();
+
   const [mode, setMode] = useState<"feed" | "comments" | "caught-up">(
     initialMode
   );
   const [feedTab, setFeedTab] = useState<"following" | "explore">("explore");
-  const [activeClipIndex, setActiveClipIndex] = useState(0);
+  const [activeClipIndex, setActiveClipIndex] = useState<number>(
+    () => savedScrollIndexByTab.explore ?? 0
+  );
   const [activeCommentsClip, setActiveCommentsClip] =
     useState<BackendFeedClip | null>(null);
-  const [guestExtraQuota, setGuestExtraQuota] = useState(0);
-  const [guestWatchedCount, setGuestWatchedCount] = useState(0);
+  const [guestWatchedSlots, setGuestWatchedSlots] = useState<number[]>([]);
+  const [liveWatchedToday, setLiveWatchedToday] = useState<number | null>(null);
   const [isMuted, setIsMuted] = useState(true);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const isOffline = useSyncExternalStore(
+    subscribeOnlineStatus,
+    getClientOfflineSnapshot,
+    getServerOfflineSnapshot
+  );
+  const [deckVersion, setDeckVersion] = useState(0);
+  const [refreshSeedByTab, setRefreshSeedByTab] = useState<
+    Record<"explore" | "following", number | undefined>
+  >({ explore: undefined, following: undefined });
+  const [pullDistance, setPullDistance] = useState(0);
+  const [isRefreshingFeed, setIsRefreshingFeed] = useState(false);
+
   const scrollerRef = useRef<HTMLDivElement | null>(null);
-
-  // Fetch live database-backed Reels feed (zero local frontend fallback array)
-  const feedQuery = useQuery<FiniteFeedApiResponse>({
-    queryKey: ["home-feed", feedTab, guestExtraQuota, focusClipId || ""],
-    queryFn: () =>
-      apiRequest<FiniteFeedApiResponse>("/feed", {
-        method: "GET",
-        params: {
-          tab: feedTab,
-          guest_extra_quota: guestExtraQuota || undefined,
-          guest_watched_count:
-            !isUserAuthenticated() && guestWatchedCount > 0
-              ? guestWatchedCount
-              : undefined,
-          focus_clip_id: focusClipId || undefined,
-        },
-      }),
-  });
-
-  // Unlock feed automatically when daily limit is raised or a clip is deep-linked
-  useEffect(() => {
-    if (!feedQuery.data) return;
-    if (focusClipId && feedQuery.data.clips.length > 0) {
-      setActiveClipIndex(0);
-      scrollerRef.current?.scrollTo({ top: 0, behavior: "instant" });
-      if (mode === "caught-up") {
-        setMode("feed");
-      }
-      return;
-    }
-    if (
-      mode === "caught-up" &&
-      !feedQuery.data.is_caught_up &&
-      feedQuery.data.clips.length > 0
-    ) {
-      setActiveClipIndex(0);
-      scrollerRef.current?.scrollTo({ top: 0, behavior: "instant" });
-      setMode("feed");
-    }
-  }, [feedQuery.data, focusClipId, mode]);
-
-  // Record watched clips onto backend `DailyWatchSession`
-  const markWatchedMutation = useMutation({
-    mutationFn: (clipId: string) =>
-      apiRequest<{
-        status: string;
-        authenticated: boolean;
-        watched_today?: number;
-        remaining_today?: number;
-        is_caught_up?: boolean;
-      }>(`/feed/watched/${clipId}`, { method: "POST" }),
-    onSuccess: (res) => {
-      queryClient.invalidateQueries({ queryKey: ["my-profile"] });
-      if (res.authenticated && res.is_caught_up) {
-        setMode("caught-up");
-      }
-    },
-  });
+  const [alignedTabKey, setAlignedTabKey] = useState<string>("");
+  const [appliedFocusId, setAppliedFocusId] = useState<string>("");
+  const reportedSlotsRef = useRef<Set<number>>(new Set());
+  const pullStartYRef = useRef<number | null>(null);
+  const wheelPullAccumRef = useRef(0);
+  const wheelResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(null), 2600);
   }, []);
 
-  // Persist +10 quota extension onto backend `DailyWatchSession`
+  const currentRefreshSeed = refreshSeedByTab[feedTab];
+  const userTimeZone =
+    typeof Intl !== "undefined"
+      ? Intl.DateTimeFormat().resolvedOptions().timeZone || ""
+      : "";
+
+  // Paginated Infinite Query (10 items per request, cached in memory across tab/page navigation)
+  const feedQuery = useInfiniteQuery<FiniteFeedApiResponse>({
+    queryKey: [
+      "home-feed",
+      feedTab,
+      focusClipId || "",
+      currentRefreshSeed ?? 0,
+    ],
+    initialPageParam: undefined as number | undefined,
+    queryFn: ({ pageParam }) =>
+      apiRequest<FiniteFeedApiResponse>("/feed", {
+        method: "GET",
+        params: {
+          tab: feedTab,
+          cursor: typeof pageParam === "number" ? pageParam : undefined,
+          limit: FEED_PAGE_SIZE,
+          focus_clip_id:
+            pageParam === undefined && focusClipId ? focusClipId : undefined,
+          refresh_seed: currentRefreshSeed,
+          tz: userTimeZone || undefined,
+        },
+      }),
+    getNextPageParam: (lastPage) =>
+      lastPage.has_more && typeof lastPage.next_cursor === "number"
+        ? lastPage.next_cursor
+        : undefined,
+    staleTime: 5 * 60 * 1000,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
+  });
+
+  // Flatten paginated 10-clip pages while preserving strict slot uniqueness
+  const allPages = feedQuery.data?.pages ?? [];
+  const firstPage = allPages[0];
+  const lastPage = allPages[allPages.length - 1];
+
+  const visibleClips: BackendFeedClip[] = [];
+  const seenSlots = new Set<number>();
+  for (const page of allPages) {
+    for (const c of page.clips) {
+      const slotKey =
+        typeof c.slot_index === "number" ? c.slot_index : visibleClips.length;
+      if (!seenSlots.has(slotKey)) {
+        seenSlots.add(slotKey);
+        visibleClips.push({ ...c, slot_index: slotKey });
+      }
+    }
+  }
+
+  const backendCaughtUp = Boolean(firstPage?.is_caught_up);
+  const totalDeckCount =
+    lastPage?.total_deck_count ||
+    firstPage?.effective_limit ||
+    visibleClips.length;
+  const totalWatchedToday = isUserAuthenticated()
+    ? (liveWatchedToday ?? lastPage?.watched_today ?? firstPage?.watched_today ?? 0)
+    : guestWatchedSlots.length;
+  const resetTimeLabel =
+    firstPage?.reset_time_label ?? "Resets daily at Fajr";
+
+  // Compute and sync target start index cleanly during render (no synchronous setState inside effects)
+  const currentTabAlignKey = `${feedTab}:${deckVersion}:${refreshSeedByTab[feedTab] ?? "init"}`;
+  if (visibleClips.length > 0) {
+    if (focusClipId && focusClipId !== appliedFocusId) {
+      setAppliedFocusId(focusClipId);
+      setAlignedTabKey(currentTabAlignKey);
+      setActiveClipIndex(0);
+      if (mode === "caught-up") setMode("feed");
+    } else if (alignedTabKey !== currentTabAlignKey) {
+      setAlignedTabKey(currentTabAlignKey);
+      const rememberedIdx = savedScrollIndexByTab[feedTab];
+      const serverResumeIdx = firstPage?.initial_local_index ?? 0;
+      const startIdx = Math.min(
+        Math.max(
+          0,
+          rememberedIdx !== null && rememberedIdx < visibleClips.length
+            ? rememberedIdx
+            : serverResumeIdx
+        ),
+        visibleClips.length - 1
+      );
+      setActiveClipIndex(startIdx);
+    }
+  }
+
+  // Automatically unlock feed if user raised daily limit in `/profile` and returned
+  if (
+    mode === "caught-up" &&
+    firstPage &&
+    !firstPage.is_caught_up &&
+    visibleClips.length > 0
+  ) {
+    setMode("feed");
+  }
+
+  // Apply DOM scroll offset & persist module-level scroll position after tab/focus alignment
+  useEffect(() => {
+    if (visibleClips.length === 0) return;
+    savedScrollIndexByTab[feedTab] = activeClipIndex;
+    const frameId = requestAnimationFrame(() => {
+      const container = scrollerRef.current;
+      if (!container || container.clientHeight <= 0) return;
+      const targetTop = activeClipIndex * container.clientHeight;
+      if (Math.abs(container.scrollTop - targetTop) > 4) {
+        container.scrollTo({ top: targetTop, behavior: "instant" });
+      }
+    });
+    return () => cancelAnimationFrame(frameId);
+    // Align DOM position only when tab/focus alignment key changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [alignedTabKey, appliedFocusId, visibleClips.length > 0]);
+
+  const {
+    hasNextPage,
+    isFetchingNextPage,
+    isFetchNextPageError,
+    fetchNextPage,
+    isError: isFeedError,
+    refetch: refetchFeed,
+  } = feedQuery;
+
+  // Auto-recover failed feed requests when connection returns
+  useEffect(() => {
+    const onOnline = () => {
+      if (isFetchNextPageError && hasNextPage) {
+        fetchNextPage();
+      } else if (isFeedError) {
+        refetchFeed();
+      }
+    };
+    window.addEventListener("online", onOnline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+    };
+  }, [isFeedError, isFetchNextPageError, hasNextPage, refetchFeed, fetchNextPage]);
+
+  // Proactive Infinite-Scroll Prefetch: fetch next 10 clips as soon as user reaches 3 clips from the end
+  useEffect(() => {
+    if (
+      hasNextPage &&
+      !isFetchingNextPage &&
+      !isFetchNextPageError &&
+      visibleClips.length > 0 &&
+      activeClipIndex >= Math.max(0, visibleClips.length - 3)
+    ) {
+      fetchNextPage();
+    }
+  }, [
+    activeClipIndex,
+    visibleClips.length,
+    hasNextPage,
+    isFetchingNextPage,
+    isFetchNextPageError,
+    fetchNextPage,
+  ]);
+
+  // Pull-to-Refresh at the top of the feed: fetches a rotated set of fresh clips without penalizing daily quota
+  const handlePullToRefresh = useCallback(async () => {
+    if (isRefreshingFeed) return;
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      setPullDistance(0);
+      showToast("You're offline — reconnect to fetch fresh clips");
+      return;
+    }
+
+    setIsRefreshingFeed(true);
+    setPullDistance(62);
+    try {
+      const res = await apiRequest<{
+        status: string;
+        refresh_seed?: number;
+        watched_today?: number;
+        remaining_today?: number;
+        is_caught_up?: boolean;
+      }>("/feed/refresh", {
+        method: "POST",
+        params: { tab: feedTab },
+      });
+
+      const nextSeed = res.refresh_seed ?? Date.now();
+      await queryClient.fetchInfiniteQuery<FiniteFeedApiResponse>({
+        queryKey: ["home-feed", feedTab, focusClipId || "", nextSeed],
+        initialPageParam: undefined as number | undefined,
+        queryFn: ({ pageParam }) =>
+          apiRequest<FiniteFeedApiResponse>("/feed", {
+            method: "GET",
+            params: {
+              tab: feedTab,
+              cursor: typeof pageParam === "number" ? pageParam : undefined,
+              limit: FEED_PAGE_SIZE,
+              refresh_seed: nextSeed,
+              tz: userTimeZone || undefined,
+            },
+          }),
+        getNextPageParam: (lastPage) =>
+          lastPage.has_more && typeof lastPage.next_cursor === "number"
+            ? lastPage.next_cursor
+            : undefined,
+      });
+
+      reportedSlotsRef.current.clear();
+      savedScrollIndexByTab[feedTab] = 0;
+      if (typeof res.watched_today === "number") {
+        setLiveWatchedToday(res.watched_today);
+      }
+      setActiveClipIndex(0);
+      setDeckVersion((v) => v + 1);
+      setRefreshSeedByTab((prev) => ({ ...prev, [feedTab]: nextSeed }));
+      requestAnimationFrame(() => {
+        scrollerRef.current?.scrollTo({ top: 0, behavior: "instant" });
+      });
+      showToast("Fresh reflections loaded");
+    } catch {
+      showToast("Couldn't refresh right now. Check your connection.");
+    } finally {
+      setIsRefreshingFeed(false);
+      setPullDistance(0);
+    }
+  }, [
+    isRefreshingFeed,
+    feedTab,
+    focusClipId,
+    userTimeZone,
+    queryClient,
+    showToast,
+  ]);
+
+  const handleScrollerTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    const container = scrollerRef.current;
+    if (
+      !container ||
+      mode !== "feed" ||
+      isRefreshingFeed ||
+      activeClipIndex !== 0 ||
+      container.scrollTop > 2
+    ) {
+      pullStartYRef.current = null;
+      return;
+    }
+    pullStartYRef.current = e.touches[0]?.clientY ?? null;
+  };
+
+  const handleScrollerTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (pullStartYRef.current === null || isRefreshingFeed) return;
+    const container = scrollerRef.current;
+    if (!container || container.scrollTop > 2) {
+      pullStartYRef.current = null;
+      setPullDistance(0);
+      return;
+    }
+    const deltaY = (e.touches[0]?.clientY ?? 0) - pullStartYRef.current;
+    if (deltaY > 0) {
+      setPullDistance(Math.min(92, deltaY * 0.48));
+    } else {
+      setPullDistance(0);
+    }
+  };
+
+  const handleScrollerTouchEnd = () => {
+    if (pullStartYRef.current === null) return;
+    pullStartYRef.current = null;
+    if (pullDistance >= 58) {
+      void handlePullToRefresh();
+    } else {
+      setPullDistance(0);
+    }
+  };
+
+  const handleScrollerWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    const container = scrollerRef.current;
+    if (
+      !container ||
+      mode !== "feed" ||
+      isRefreshingFeed ||
+      activeClipIndex !== 0 ||
+      container.scrollTop > 2
+    ) {
+      return;
+    }
+    if (e.deltaY < 0) {
+      wheelPullAccumRef.current += Math.abs(e.deltaY);
+      setPullDistance(Math.min(84, wheelPullAccumRef.current * 0.45));
+
+      if (wheelResetTimerRef.current) {
+        clearTimeout(wheelResetTimerRef.current);
+      }
+      if (wheelPullAccumRef.current >= 145) {
+        wheelPullAccumRef.current = 0;
+        void handlePullToRefresh();
+        return;
+      }
+      wheelResetTimerRef.current = setTimeout(() => {
+        wheelPullAccumRef.current = 0;
+        setPullDistance((curr) => (isRefreshingFeed ? curr : 0));
+      }, 320);
+    }
+  };
+
+  // Idempotent slot-based watched mutation (scrolling back never double-counts)
+  const markWatchedMutation = useMutation({
+    mutationFn: ({
+      clipId,
+      slotIndex,
+    }: {
+      clipId: string;
+      slotIndex?: number;
+    }) =>
+      apiRequest<{
+        status: string;
+        authenticated: boolean;
+        already_counted?: boolean;
+        watched_today?: number;
+        remaining_today?: number;
+        is_caught_up?: boolean;
+      }>(`/feed/watched/${clipId}`, {
+        method: "POST",
+        params:
+          typeof slotIndex === "number" ? { slot_index: slotIndex } : undefined,
+      }),
+    onSuccess: (res) => {
+      if (typeof res.watched_today === "number") {
+        setLiveWatchedToday(res.watched_today);
+      }
+      queryClient.invalidateQueries({ queryKey: ["my-profile"] });
+    },
+  });
+
+  const handleClipWatched = useCallback(
+    (clipId: string, slotIndex?: number) => {
+      if (typeof slotIndex === "number") {
+        if (reportedSlotsRef.current.has(slotIndex)) return;
+        reportedSlotsRef.current.add(slotIndex);
+      }
+      if (!isUserAuthenticated() && typeof slotIndex === "number") {
+        setGuestWatchedSlots((prev) =>
+          prev.includes(slotIndex) ? prev : [...prev, slotIndex]
+        );
+      }
+      markWatchedMutation.mutate({ clipId, slotIndex });
+    },
+    [markWatchedMutation]
+  );
+
+  // Persist +10 quota extension onto backend `DailyWatchSession` and smoothly advance into newly unlocked slots
   const extendSessionMutation = useMutation({
     mutationFn: () =>
       apiRequest<{
         status: string;
         extra_quota_granted?: number;
         effective_limit?: number;
+        total_deck_count?: number;
+        watched_today?: number;
         remaining_today?: number;
       }>("/feed/extend", {
         method: "POST",
-        params: { extra_clips: 10 },
+        params: { extra_clips: 10, tz: userTimeZone || undefined },
       }),
     onSuccess: async () => {
+      const wasEmptyCaughtUpScreen = visibleClips.length === 0;
       if (feedTab === "following") {
         setFeedTab("explore");
       }
-      setActiveClipIndex(0);
+      if (wasEmptyCaughtUpScreen) {
+        savedScrollIndexByTab.explore = null;
+        setAlignedTabKey("");
+      }
       await queryClient.invalidateQueries({ queryKey: ["home-feed"] });
       await feedQuery.refetch();
       queryClient.invalidateQueries({ queryKey: ["my-profile"] });
       setMode("feed");
-      requestAnimationFrame(() => {
-        scrollerRef.current?.scrollTo({ top: 0, behavior: "instant" });
-      });
       showToast("Unlocked 10 more beneficial clips for today");
     },
   });
 
-  const handleClipWatched = useCallback(
-    (clipId: string) => {
-      if (!isUserAuthenticated()) {
-        setGuestWatchedCount((prev) => {
-          const nextCount = prev + 1;
-          if (nextCount >= 20 + guestExtraQuota) {
-            setMode("caught-up");
-          }
-          return nextCount;
-        });
-      }
-      markWatchedMutation.mutate(clipId);
-    },
-    [markWatchedMutation, guestExtraQuota]
-  );
-
   const handleExtendDailyQuota = async () => {
     if (!isUserAuthenticated()) {
-      if (feedTab === "following") {
-        setFeedTab("explore");
-      }
-      setGuestExtraQuota((prev) => prev + 10);
-      setActiveClipIndex(0);
-      setMode("feed");
-      requestAnimationFrame(() => {
-        scrollerRef.current?.scrollTo({ top: 0, behavior: "instant" });
-      });
-      showToast("Unlocked 10 more beneficial clips for today");
+      redirectToLogin();
       return;
     }
-    await extendSessionMutation.mutateAsync();
+    try {
+      await extendSessionMutation.mutateAsync();
+    } catch (err) {
+      showToast(
+        err instanceof Error
+          ? err.message
+          : "Daily extension limit reached — resets at Fajr"
+      );
+    }
   };
 
   const redirectToLogin = useCallback(() => {
     router.push("/auth?mode=login&next=/feed");
   }, [router]);
-
-  const feedData = feedQuery.data;
-  const visibleClips = feedData?.clips ?? [];
-  const backendCaughtUp = Boolean(feedData?.is_caught_up);
-  const totalWatchedToday = isUserAuthenticated()
-    ? (feedData?.watched_today ?? 0)
-    : guestWatchedCount;
-  const resetTimeLabel =
-    feedData?.reset_time_label ?? "Resets every Fajr prayer (05:12 AM)";
 
   const handleScroll = () => {
     const container = scrollerRef.current;
@@ -1106,40 +1693,39 @@ export function HomeFeedView({
 
     const newIndex = Math.round(container.scrollTop / cardHeight);
     if (newIndex !== activeClipIndex && newIndex >= 0) {
+      // If user swiped onto the trailing slide (index === visibleClips.length):
+      // - If `hasNextPage` is true, they landed on the Instagram Shimmer slide while next 10 load
+      // - If `hasNextPage` is false, they glided onto the final All Caught Up slide (mark final clip watched!)
       if (newIndex >= visibleClips.length) {
-        setMode("caught-up");
+        const finalClip = visibleClips[visibleClips.length - 1];
+        if (!hasNextPage && finalClip) {
+          handleClipWatched(finalClip.id, finalClip.slot_index);
+        } else if (hasNextPage && !isFetchingNextPage) {
+          fetchNextPage();
+        }
+        setActiveClipIndex(visibleClips.length);
       } else {
+        savedScrollIndexByTab[feedTab] = newIndex;
         setActiveClipIndex(newIndex);
       }
     }
   };
 
-  const scrollToClipIndex = (nextIdx: number) => {
-    if (nextIdx >= visibleClips.length) {
-      setMode("caught-up");
-      return;
-    }
-    const container = scrollerRef.current;
-    if (container) {
-      container.scrollTo({
-        top: nextIdx * container.clientHeight,
-        behavior: "smooth",
-      });
-    }
-    setActiveClipIndex(nextIdx);
-  };
-
-  // 1. All Caught Up View (triggered either by backend `DailyWatchSession.is_caught_up` or completing the finite queue)
-  if (mode === "caught-up" || (!feedQuery.isPending && backendCaughtUp)) {
+  // 1. Direct Caught-Up Entry (when user opens `/feed` after all slots for today are already completed)
+  if (
+    mode === "caught-up" ||
+    (!feedQuery.isPending && backendCaughtUp && visibleClips.length === 0)
+  ) {
     return (
       <div className="min-h-screen flex flex-col bg-surface text-on-surface">
         <TopHeader title="Home Feed" />
         <main className="flex-1 flex flex-col relative w-full max-w-120 mx-auto pt-16 pb-24 bg-surface">
           <AllCaughtUpView
             watchedCount={
-              totalWatchedToday > 0 ? totalWatchedToday : visibleClips.length
+              totalWatchedToday > 0 ? totalWatchedToday : totalDeckCount
             }
             resetTimeLabel={resetTimeLabel}
+            canExtend={firstPage?.can_extend_today ?? false}
             onWatchMore={handleExtendDailyQuota}
           />
         </main>
@@ -1148,41 +1734,19 @@ export function HomeFeedView({
     );
   }
 
-  // 2. Comments Sheet View
-  if (mode === "comments") {
-    const targetClip =
-      activeCommentsClip ?? visibleClips[activeClipIndex] ?? visibleClips[0];
-    return (
-      <div className="min-h-screen flex flex-col bg-surface text-on-surface">
-        <TopHeader title="Home Feed" />
-        <main className="flex-1 flex flex-col relative w-full max-w-120 mx-auto pt-16 pb-24 bg-surface">
-          <CommentsSheet
-            clipId={targetClip?.id}
-            clipTitle={targetClip?.title || targetClip?.caption}
-            onClose={() => setMode("feed")}
-          />
-        </main>
-        <BottomNav activeTab="home" />
-      </div>
-    );
-  }
-
-  // 3. Initial Loading Guard — prevents any fallback video from mounting and cutting off when `/api/v1/feed` resolves
+  // 2. Initial First-Page Loading State — Instagram-style dark Reels shimmer + spinner
   if (feedQuery.isPending) {
     return (
-      <div className="relative w-full h-dvh bg-black text-white flex flex-col items-center justify-center overflow-hidden select-none">
-        <div className="w-full max-w-120 mx-auto px-6 flex flex-col items-center justify-center text-center">
-          <LoadingSpinnerState
-            title="Preparing your daily reflections..."
-            description="Loading verified reminders for your Fajr session."
-          />
+      <div className="relative w-full h-dvh bg-black text-white overflow-hidden select-none">
+        <div className="w-full max-w-120 mx-auto h-dvh">
+          <InstagramReelShimmerSlide label="Preparing today's reflections..." />
         </div>
         <BottomNav activeTab="home" variant="dark" />
       </div>
     );
   }
 
-  // 4. Backend / Network Error State
+  // 3. Backend / Network Error State
   if (feedQuery.isError) {
     return (
       <div className="min-h-screen flex flex-col bg-surface text-on-surface">
@@ -1193,7 +1757,7 @@ export function HomeFeedView({
             message={
               feedQuery.error instanceof Error
                 ? feedQuery.error.message
-                : "Please ensure the Barakah Django backend server is running on port 8000."
+                : "We couldn't connect right now. Please check your internet connection and try again."
             }
             onRetry={() => feedQuery.refetch()}
           />
@@ -1203,7 +1767,7 @@ export function HomeFeedView({
     );
   }
 
-  // 5. Empty State (e.g. `Following` tab when user hasn't followed any scholars yet, or zero unwatched clips)
+  // 4. Empty State (e.g. `Following` tab when user hasn't followed any creators yet)
   if (visibleClips.length === 0) {
     return (
       <div className="min-h-screen flex flex-col bg-surface text-on-surface">
@@ -1238,12 +1802,12 @@ export function HomeFeedView({
             icon={feedTab === "following" ? "person" : "video_library"}
             title={
               feedTab === "following"
-                ? "No unwatched Reels from scholars you follow"
+                ? "No uploads from creators you follow yet"
                 : "No verified Reels available right now"
             }
             description={
               feedTab === "following"
-                ? "Follow verified scholars on the Explore feed or Topic Library to see their latest reflections here."
+                ? "Follow creators on the Explore feed or Topic Library to see their latest reflections here."
                 : "Check back soon or browse the Topic Library for curated reminders."
             }
             actionLabel={
@@ -1262,8 +1826,62 @@ export function HomeFeedView({
     );
   }
 
+  const clampedClipIdx = Math.min(activeClipIndex, visibleClips.length - 1);
+  const activeSheetClip =
+    activeCommentsClip ?? visibleClips[clampedClipIdx] ?? visibleClips[0];
+  const isOnCaughtUpSlide =
+    !hasNextPage && activeClipIndex >= visibleClips.length;
+  const carriedWatchedCount =
+    feedTab === "explore" ? (firstPage?.carried_watched_count ?? 0) : 0;
+  const displayTotalQuota =
+    feedTab === "explore"
+      ? (firstPage?.effective_limit || totalDeckCount)
+      : totalDeckCount;
+
   return (
     <div className="relative w-full h-dvh bg-black text-white overflow-hidden select-none">
+      {/* Subtle Offline Connection Indicator */}
+      {isOffline && (
+        <div
+          role="status"
+          className="fixed top-14 left-1/2 -translate-x-1/2 z-50 px-3.5 py-1.5 rounded-full bg-black/85 backdrop-blur-md border border-white/15 text-white/90 text-[11px] font-medium flex items-center gap-1.5 shadow-lg whitespace-nowrap"
+        >
+          <MaterialIcon name="wifi_off" className="text-sm text-secondary-container" />
+          <span>You&apos;re offline — waiting to reconnect</span>
+        </div>
+      )}
+
+      {/* Pull-to-Refresh Top Loading Indicator (swipe down / scroll up at clip #1) */}
+      {(pullDistance > 6 || isRefreshingFeed) && (
+        <div
+          role="status"
+          aria-live="polite"
+          style={{
+            transform: `translate(-50%, ${Math.min(72, Math.max(12, pullDistance))}px)`,
+          }}
+          className="fixed top-4 left-1/2 z-50 px-4 py-2 rounded-full bg-black/80 backdrop-blur-md border border-white/15 text-white text-xs font-medium shadow-xl flex items-center gap-2 transition-transform duration-150 pointer-events-none whitespace-nowrap"
+        >
+          {isRefreshingFeed ? (
+            <span className="w-4 h-4 rounded-full border-2 border-white/25 border-t-secondary-container animate-spin shrink-0" />
+          ) : (
+            <MaterialIcon
+              name="refresh"
+              className="text-base text-secondary-container transition-transform"
+              style={{
+                transform: `rotate(${Math.min(270, pullDistance * 3.5)}deg)`,
+              }}
+            />
+          )}
+          <span>
+            {isRefreshingFeed
+              ? "Fetching fresh clips..."
+              : pullDistance >= 58
+                ? "Release for new clips"
+                : "Pull down for new clips"}
+          </span>
+        </div>
+      )}
+
       {/* Toast Feedback */}
       {toastMsg && (
         <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-black/80 backdrop-blur-md border border-white/15 text-white text-xs font-medium shadow-lg whitespace-nowrap">
@@ -1271,50 +1889,135 @@ export function HomeFeedView({
         </div>
       )}
 
-      {/* Full-Viewport Vertical Reels / Shorts Snap Scroller */}
+      {/* Full-Viewport Vertical Infinite-Scroll Snap Scroller */}
       <div
-        key={feedTab}
+        key={`${feedTab}-${deckVersion}`}
         ref={scrollerRef}
         onScroll={handleScroll}
-        className="w-full max-w-120 mx-auto h-dvh overflow-y-auto snap-y snap-mandatory flex flex-col bg-black no-scrollbar"
+        onTouchStart={handleScrollerTouchStart}
+        onTouchMove={handleScrollerTouchMove}
+        onTouchEnd={handleScrollerTouchEnd}
+        onWheel={handleScrollerWheel}
+        className={`w-full max-w-120 mx-auto h-dvh snap-y snap-mandatory flex flex-col bg-black no-scrollbar overscroll-y-contain ${
+          mode === "comments" ? "overflow-y-hidden" : "overflow-y-auto"
+        }`}
       >
-        {visibleClips.map((clip, idx) => (
-          <SingleReelStage
-            key={`${feedTab}-${clip.id}-${idx}`}
-            clip={clip}
-            index={idx}
-            isActive={idx === activeClipIndex}
-            shouldPreload={Math.abs(idx - activeClipIndex) <= 1}
-            isMuted={isMuted}
-            feedTab={feedTab}
-            onChangeFeedTab={(tab) => {
-              if (tab === "following" && !isUserAuthenticated()) {
-                redirectToLogin();
-                return;
+        {visibleClips.map((clip, idx) => {
+          const displaySlotNumber =
+            carriedWatchedCount +
+            (typeof clip.slot_index === "number" ? clip.slot_index : idx) +
+            1;
+          const isCurrentOrNext =
+            idx === activeClipIndex || idx === activeClipIndex + 1;
+          const preloadMode: "auto" | "metadata" | "none" = isCurrentOrNext
+            ? "auto"
+            : Math.abs(idx - activeClipIndex) <= 2
+              ? "metadata"
+              : "none";
+          return (
+            <SingleReelStage
+              key={`${feedTab}-v${deckVersion}-slot-${clip.slot_index ?? idx}-${clip.id}`}
+              clip={clip}
+              index={idx}
+              isActive={idx === activeClipIndex}
+              shouldPreload={isCurrentOrNext}
+              preloadMode={preloadMode}
+              isMuted={isMuted}
+              isCommentsOpen={mode === "comments" && idx === activeClipIndex}
+              feedTab={feedTab}
+              remainingQuotaBadge={
+                displayTotalQuota > 0
+                  ? `${displaySlotNumber} / ${displayTotalQuota}`
+                  : undefined
               }
-              setActiveClipIndex(0);
-              setFeedTab(tab);
-              showToast(
-                tab === "following"
-                  ? "Showing scholars you follow"
-                  : "Exploring verified reminders"
-              );
-            }}
-            onToggleMute={() => setIsMuted((prev) => !prev)}
-            onOpenComments={(selectedClip) => {
-              setActiveCommentsClip(selectedClip);
-              setMode("comments");
-            }}
-            onClipWatched={handleClipWatched}
-            onClipEndedOrCapped={() => scrollToClipIndex(idx + 1)}
-            onShowToast={showToast}
-            onRequireLogin={redirectToLogin}
-          />
-        ))}
+              onChangeFeedTab={(tab) => {
+                if (tab === "following" && !isUserAuthenticated()) {
+                  redirectToLogin();
+                  return;
+                }
+                setFeedTab(tab);
+                showToast(
+                  tab === "following"
+                    ? "Showing creators you follow"
+                    : "Exploring verified reminders"
+                );
+              }}
+              onToggleMute={() => setIsMuted((prev) => !prev)}
+              onOpenComments={(selectedClip) => {
+                setActiveCommentsClip(selectedClip);
+                setMode("comments");
+              }}
+              onClipWatched={handleClipWatched}
+              onClipEndedOrCapped={() => {}}
+              onShowToast={showToast}
+              onRequireLogin={redirectToLogin}
+            />
+          );
+        })}
+
+        {/* Trailing Snap Slide:
+            - Retry card if next 10-clip batch failed due to a network drop
+            - Instagram-style Reels Shimmer + Spinner while more 10-clip batches remain (`hasNextPage`)
+            - Calm 'All Caught Up' Sanctuary Card once the finite Daily Deck ends (`!hasNextPage`) */}
+        {hasNextPage ? (
+          isFetchNextPageError ? (
+            <div className="snap-start shrink-0 relative w-full h-dvh bg-black flex flex-col items-center justify-center px-6 text-center pb-20">
+              <div className="w-14 h-14 rounded-full bg-white/10 border border-white/15 flex items-center justify-center text-secondary-container mb-3">
+                <MaterialIcon name="wifi_off" className="text-2xl" />
+              </div>
+              <h3 className="text-lg leading-7 font-bold text-white">
+                Connection interrupted
+              </h3>
+              <p className="text-base leading-6 text-white/80 mt-1 max-w-xs">
+                We couldn&apos;t load the next reflections. Check your connection and try again.
+              </p>
+              <button
+                type="button"
+                onClick={() => fetchNextPage()}
+                disabled={isFetchingNextPage}
+                className="mt-4 min-h-12 px-6 py-2.5 rounded-full bg-primary-container hover:bg-primary-dark text-on-primary border border-primary-fixed/30 text-base leading-6 font-semibold flex items-center gap-2 shadow-md active:scale-95 transition-all cursor-pointer disabled:opacity-60"
+              >
+                <MaterialIcon
+                  name={isFetchingNextPage ? "progress_activity" : "refresh"}
+                  className={`text-lg ${isFetchingNextPage ? "animate-spin" : ""}`}
+                />
+                <span>{isFetchingNextPage ? "Retrying..." : "Retry"}</span>
+              </button>
+            </div>
+          ) : (
+            <InstagramReelShimmerSlide label="Loading next 10 reflections..." />
+          )
+        ) : (
+          <div className="snap-start shrink-0 w-full h-dvh overflow-y-auto bg-surface text-on-surface pt-6 pb-28">
+            <AllCaughtUpView
+              watchedCount={
+                totalWatchedToday > 0 ? totalWatchedToday : totalDeckCount
+              }
+              resetTimeLabel={resetTimeLabel}
+              canExtend={firstPage?.can_extend_today ?? false}
+              onWatchMore={handleExtendDailyQuota}
+            />
+          </div>
+        )}
       </div>
 
-      {/* Sleek Dark Frosted Glass Bottom Navigation Bar */}
-      <BottomNav activeTab="home" variant="dark" />
+      {/* Bottom Navigation adapts cleanly to light mode when resting on the final Caught-Up slide */}
+      <BottomNav
+        activeTab="home"
+        variant={isOnCaughtUpSlide ? "default" : "dark"}
+      />
+
+      {/* Non-Destructive Slide-Up Comments Sheet Overlay (video & audio keep playing underneath) */}
+      {mode === "comments" && activeSheetClip && (
+        <CommentsSheet
+          clipId={activeSheetClip.id}
+          clipTitle={activeSheetClip.title || activeSheetClip.caption}
+          clipScholar={activeSheetClip.scholar}
+          isMuted={isMuted}
+          onToggleMute={() => setIsMuted((prev) => !prev)}
+          onClose={() => setMode("feed")}
+        />
+      )}
     </div>
   );
 }

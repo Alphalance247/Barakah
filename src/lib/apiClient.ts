@@ -35,6 +35,7 @@ export interface AuthUser {
   specialty?: string;
   institution?: string;
   is_email_verified?: boolean;
+  notifications_enabled?: boolean;
   onboarding_completed: boolean;
   selected_topic_slugs: string[];
   daily_watch_limit: number;
@@ -43,8 +44,7 @@ export interface AuthUser {
 export interface AuthResponse {
   status: string;
   next_step: string;
-  access_token: string;
-  verification_code_preview?: string | null;
+  access_token?: string;
   user: AuthUser;
 }
 
@@ -110,15 +110,19 @@ function removeBrowserCookie(name: string): void {
   document.cookie = `${name}=; Path=/; Max-Age=0; SameSite=Lax`;
 }
 
-export function saveAuthSession(token: string, user: AuthUser): void {
+export function saveAuthSession(_token: string | null | undefined, user: AuthUser): void {
   removeBrowserCookie(GUEST_MODE_COOKIE);
+  // Authentication JWTs live strictly inside the HttpOnly `barakah_http_token` cookie set by the backend.
+  // Always clear legacy JS-readable token cookies so JS can never expose or send stale tokens.
+  removeBrowserCookie(ACCESS_TOKEN_COOKIE);
   removeBrowserCookie(LEGACY_HTTPONLY_COLLISION_COOKIE);
-  if (token) {
-    setBrowserCookie(ACCESS_TOKEN_COOKIE, token, COOKIE_MAX_AGE_SECONDS);
+  const safeUser: AuthUser = { ...user };
+  if (safeUser.avatar_url && safeUser.avatar_url.startsWith("data:")) {
+    delete safeUser.avatar_url;
   }
   setBrowserCookie(
     USER_META_COOKIE,
-    JSON.stringify(user),
+    JSON.stringify(safeUser),
     COOKIE_MAX_AGE_SECONDS
   );
 }
@@ -132,13 +136,15 @@ export function isGuestSessionActive(): boolean {
 }
 
 export function getCookieAccessToken(): string | null {
-  return getBrowserCookie(ACCESS_TOKEN_COOKIE);
+  // Tokens are strictly HttpOnly; remove any leftover JS-readable cookie if present.
+  if (getBrowserCookie(ACCESS_TOKEN_COOKIE)) {
+    removeBrowserCookie(ACCESS_TOKEN_COOKIE);
+  }
+  return null;
 }
 
 export function isUserAuthenticated(): boolean {
-  return Boolean(
-    getBrowserCookie(ACCESS_TOKEN_COOKIE) || getBrowserCookie(USER_META_COOKIE)
-  );
+  return Boolean(getCookieAuthUser());
 }
 
 export function getCookieAuthUser(): AuthUser | null {
@@ -187,6 +193,14 @@ export const apiClient = axios.create({
 });
 
 apiClient.interceptors.request.use((config) => {
+  if (
+    typeof FormData !== "undefined" &&
+    config.data instanceof FormData &&
+    config.headers
+  ) {
+    // Let the browser set the exact multipart/form-data boundary automatically
+    delete config.headers["Content-Type"];
+  }
   const token = getCookieAccessToken();
   if (token && config.headers && !config.headers.Authorization) {
     config.headers.Authorization = `Bearer ${token}`;
@@ -205,7 +219,7 @@ export function parseApiError(error: unknown): ApiClientError {
     const axiosErr = error as AxiosError<BackendErrorResponse>;
     if (!axiosErr.response) {
       return new ApiClientError(
-        "Unable to reach the Barakah server. Please make sure the Django backend is running on port 8000.",
+        "Unable to connect right now. Please check your internet connection and try again.",
         0,
         "NETWORK_ERROR"
       );
@@ -215,7 +229,9 @@ export function parseApiError(error: unknown): ApiClientError {
     const message =
       (typeof data?.message === "string" && data.message) ||
       (typeof data?.detail === "string" && data.detail) ||
-      `Request failed with status ${status}.`;
+      (status >= 500
+        ? "Something went wrong on our end. Please try again shortly."
+        : "We couldn't complete that request. Please try again.");
     const code = data?.code || `HTTP_${status}`;
     const fieldErrors =
       data?.field_errors && typeof data.field_errors === "object"

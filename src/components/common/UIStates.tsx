@@ -31,12 +31,12 @@ export function LoadingSpinnerState({
           <MaterialIcon name="spa" filled className="text-base" />
         </div>
       </div>
-      <div className="flex flex-col gap-0.5 max-w-xs">
-        <p className="text-sm leading-5 font-semibold text-on-surface">
+      <div className="flex flex-col gap-1 max-w-xs">
+        <p className="text-base leading-6 font-semibold text-on-surface">
           {title}
         </p>
         {!compact && description && (
-          <p className="text-xs leading-4.5 text-on-surface-variant">
+          <p className="text-base leading-6 text-on-surface-variant">
             {description}
           </p>
         )}
@@ -132,10 +132,10 @@ export function VideoStreamStatusOverlay({
             <MaterialIcon name="graphic_eq" className="text-xl animate-pulse" />
           </div>
         </div>
-        <span className="text-xs leading-4 font-semibold text-white tracking-wide drop-shadow-xs">
+        <span className="text-base leading-6 font-semibold text-white tracking-wide drop-shadow-xs">
           Buffering reflection...
         </span>
-        <span className="text-[11px] leading-3.5 text-white/75 mt-1 max-w-56">
+        <span className="text-sm leading-5 text-white/80 mt-1 max-w-64">
           Optimizing video stream for your connection
         </span>
       </div>
@@ -150,10 +150,10 @@ export function VideoStreamStatusOverlay({
       <div className="w-14 h-14 rounded-full bg-white/10 border border-white/15 flex items-center justify-center text-secondary-container mb-3 shadow-lg">
         <MaterialIcon name="progress_activity" className="text-2xl" />
       </div>
-      <h3 className="text-base leading-6 font-bold text-white">
+      <h3 className="text-lg leading-7 font-bold text-white">
         Connection interrupted
       </h3>
-      <p className="text-xs leading-4.5 text-white/80 mt-1 max-w-64">
+      <p className="text-base leading-6 text-white/85 mt-1 max-w-xs">
         {scholarName
           ? `We encountered a network issue while streaming ${scholarName}'s reflection.`
           : "We encountered a slow or unstable network while streaming this clip."}
@@ -165,9 +165,9 @@ export function VideoStreamStatusOverlay({
             e.stopPropagation();
             onRetry();
           }}
-          className="mt-4 px-5 py-2.5 rounded-full bg-primary-container hover:bg-primary-dark text-on-primary border border-primary-fixed/30 text-xs leading-4 font-semibold flex items-center gap-1.5 shadow-md active:scale-95 transition-all cursor-pointer"
+          className="mt-4 min-h-12 px-6 py-2.5 rounded-full bg-primary-container hover:bg-primary-dark text-on-primary border border-primary-fixed/30 text-base leading-6 font-semibold flex items-center gap-2 shadow-md active:scale-95 transition-all cursor-pointer"
         >
-          <MaterialIcon name="progress_activity" className="text-base" />
+          <MaterialIcon name="progress_activity" className="text-lg" />
           <span>Retry Video Stream</span>
         </button>
       )}
@@ -188,34 +188,60 @@ export interface ErrorStateProps {
 
 export function ErrorState({
   title = "Unable to load content",
-  message = "We couldn't reach the sanctuary server right now. Please check your connection and try again.",
+  message = "We couldn't connect right now. Please check your internet connection and try again.",
   onRetry,
   retryLabel = "Try again",
   compact = false,
 }: ErrorStateProps) {
+  /* Compact: a single quiet inline strip for form-level errors — the message
+     carries the meaning, so no emblem, heading, or filled button. */
+  if (compact) {
+    return (
+      <div
+        role="alert"
+        className="w-full min-h-12 flex items-center gap-2.5 rounded-2xl bg-error-container/50 border border-error/15 pl-3.5 pr-1.5 py-2 text-left"
+      >
+        <MaterialIcon
+          name="error"
+          className="text-error text-xl shrink-0"
+        />
+        <p className="flex-1 min-w-0 text-base leading-6 text-on-error-container font-medium">
+          {message}
+        </p>
+        {onRetry && (
+          <button
+            type="button"
+            onClick={onRetry}
+            className="shrink-0 min-h-12 px-4 rounded-full text-base leading-6 font-semibold text-error hover:bg-error/10 active:scale-95 transition-all cursor-pointer"
+          >
+            {retryLabel}
+          </button>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div
       role="alert"
-      className={`w-full rounded-2xl bg-surface-container-lowest border border-error/20 shadow-2xs flex flex-col items-center text-center ${
-        compact ? "p-4 gap-2" : "p-6 gap-3"
-      }`}
+      className="w-full rounded-2xl bg-surface-container-lowest border border-error/20 shadow-2xs flex flex-col items-center text-center p-6 gap-3"
     >
-      <div className="w-11 h-11 rounded-full bg-error-container text-on-error-container flex items-center justify-center shrink-0">
+      <div className="w-12 h-12 rounded-full bg-error-container text-on-error-container flex items-center justify-center shrink-0">
         <MaterialIcon name="flag" className="text-xl" />
       </div>
       <div className="flex flex-col gap-1 max-w-xs">
-        <h3 className="text-base leading-6 font-semibold text-on-surface">
+        <h3 className="text-lg leading-7 font-semibold text-on-surface">
           {title}
         </h3>
-        <p className="text-xs leading-4.5 text-on-surface-variant">{message}</p>
+        <p className="text-base leading-6 text-on-surface-variant">{message}</p>
       </div>
       {onRetry && (
         <button
           type="button"
           onClick={onRetry}
-          className="mt-1 px-5 py-2 rounded-full bg-primary-container hover:bg-primary-dark text-on-primary text-xs leading-4 font-semibold flex items-center gap-1.5 shadow-2xs active:scale-95 transition-all cursor-pointer"
+          className="mt-1 min-h-12 px-6 py-2.5 rounded-full bg-primary-container hover:bg-primary-dark text-on-primary text-base leading-6 font-semibold flex items-center gap-2 shadow-2xs active:scale-95 transition-all cursor-pointer"
         >
-          <MaterialIcon name="progress_activity" className="text-base" />
+          <MaterialIcon name="progress_activity" className="text-lg" />
           <span>{retryLabel}</span>
         </button>
       )}
@@ -249,27 +275,27 @@ export function EmptyState({
         <MaterialIcon name={icon} className="text-2xl" />
       </div>
       <div className="flex flex-col gap-1 max-w-xs">
-        <h3 className="text-base leading-6 font-semibold text-on-surface">
+        <h3 className="text-lg leading-7 font-semibold text-on-surface">
           {title}
         </h3>
-        <p className="text-xs leading-4.5 text-on-surface-variant">
+        <p className="text-base leading-6 text-on-surface-variant">
           {description}
         </p>
       </div>
       {actionLabel && actionHref && (
         <Link
           href={actionHref}
-          className="mt-1 px-5 py-2.5 rounded-full bg-primary-container hover:bg-primary-dark text-on-primary text-xs leading-4 font-semibold flex items-center gap-1.5 shadow-2xs transition-all"
+          className="mt-1 min-h-12 px-6 py-2.5 rounded-full bg-primary-container hover:bg-primary-dark text-on-primary text-base leading-6 font-semibold flex items-center gap-2 shadow-2xs transition-all"
         >
           <span>{actionLabel}</span>
-          <MaterialIcon name="arrow_forward" className="text-sm" />
+          <MaterialIcon name="arrow_forward" className="text-lg" />
         </Link>
       )}
       {actionLabel && onAction && !actionHref && (
         <button
           type="button"
           onClick={onAction}
-          className="mt-1 px-5 py-2.5 rounded-full bg-primary-container hover:bg-primary-dark text-on-primary text-xs leading-4 font-semibold flex items-center gap-1.5 shadow-2xs transition-all cursor-pointer"
+          className="mt-1 min-h-12 px-6 py-2.5 rounded-full bg-primary-container hover:bg-primary-dark text-on-primary text-base leading-6 font-semibold flex items-center gap-2 shadow-2xs transition-all cursor-pointer"
         >
           <span>{actionLabel}</span>
         </button>

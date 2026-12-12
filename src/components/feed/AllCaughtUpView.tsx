@@ -10,12 +10,14 @@ import { apiRequest, isUserAuthenticated } from "@/lib/apiClient";
 interface AllCaughtUpViewProps {
   watchedCount?: number;
   resetTimeLabel?: string;
+  canExtend?: boolean;
   onWatchMore?: () => Promise<void> | void;
 }
 
 export function AllCaughtUpView({
   watchedCount = 20,
-  resetTimeLabel = "Resets every Fajr prayer (05:12 AM)",
+  resetTimeLabel = "Resets daily at Fajr",
+  canExtend = true,
   onWatchMore,
 }: AllCaughtUpViewProps) {
   const router = useRouter();
@@ -142,12 +144,12 @@ export function AllCaughtUpView({
             وَقُل رَّبِّ زِدْنِي عِلْمًا
           </span>
         </div>
-        <p className="relative z-10 text-[11px] leading-3.5 text-on-surface-variant italic mb-2.5">
+        <p className="relative z-10 text-sm leading-5 text-on-surface-variant italic mb-2.5">
           “And say, ‘My Lord, increase me in knowledge.’” (Surah Taha 20:114)
         </p>
 
         {/* Thoughtful Subtext */}
-        <p className="relative z-10 text-sm leading-5 text-on-surface-variant max-w-sm px-1 mb-4">
+        <p className="relative z-10 text-base leading-6 text-on-surface-variant max-w-sm px-1 mb-4">
           You&apos;ve watched {watchedCount} beneficial clips today. Rest your
           eyes, implement what you&apos;ve learned, or revisit what you saved.
         </p>
@@ -159,7 +161,7 @@ export function AllCaughtUpView({
             className="text-primary-dark text-lg"
             style={{ fontVariationSettings: "'FILL' 1" }}
           />
-          <span className="text-xs leading-4 text-primary-dark font-medium text-center">
+          <span className="text-sm leading-5 text-primary-dark font-medium text-center">
             {resetTimeLabel} • 0 doomscrolling
           </span>
         </div>
@@ -168,7 +170,7 @@ export function AllCaughtUpView({
         <div className="relative z-10 w-full flex flex-col gap-2.5 max-w-xs">
           {/* Primary Action: Saved Clips */}
           <Link
-            className="w-full h-12 rounded-full bg-primary-container text-on-primary flex items-center justify-center gap-2 text-sm leading-5 font-semibold shadow-xs hover:opacity-95 active:scale-[0.98] transition-all"
+            className="w-full min-h-12 h-12 rounded-full bg-primary-container text-on-primary flex items-center justify-center gap-2 text-base leading-6 font-semibold shadow-xs hover:opacity-95 active:scale-[0.98] transition-all"
             href="/saved"
           >
             <MaterialIcon
@@ -181,26 +183,34 @@ export function AllCaughtUpView({
 
           {/* Secondary Action: Explore Library */}
           <Link
-            className="w-full h-12 rounded-full bg-surface-container-low text-primary-dark flex items-center justify-center gap-2 text-sm leading-5 font-semibold hover:bg-surface-container transition-all"
+            className="w-full min-h-12 h-12 rounded-full bg-surface-container-low text-primary-dark flex items-center justify-center gap-2 text-base leading-6 font-semibold hover:bg-surface-container transition-all"
             href="/library"
           >
             <MaterialIcon name="explore" className="text-xl" />
             <span>Browse library by topic</span>
           </Link>
 
-          {/* Intentional +10 Clips Extension Button */}
-          <button
-            onClick={handleExtend}
-            disabled={isSubmitting}
-            className="mt-1 w-full h-11 rounded-full border border-outline-variant/70 bg-surface-container-lowest text-on-surface-variant hover:text-primary-dark hover:border-primary-dark/40 hover:bg-surface-container-low flex items-center justify-center gap-1.5 text-xs leading-4 font-semibold active:scale-[0.98] transition-all cursor-pointer disabled:opacity-60"
-            type="button"
-          >
-            <MaterialIcon
-              name="add_circle"
-              className="text-base text-primary-dark"
-            />
-            <span>{extendingText ?? "Watch 10 more clips today"}</span>
-          </button>
+          {/* Intentional +10 Clips Extension Button (strictly capped at +20/day for signed-in users) */}
+          {canExtend ? (
+            <button
+              onClick={handleExtend}
+              disabled={isSubmitting}
+              className="mt-1 w-full min-h-12 h-12 rounded-full border border-outline-variant/70 bg-surface-container-lowest text-on-surface-variant hover:text-primary-dark hover:border-primary-dark/40 hover:bg-surface-container-low flex items-center justify-center gap-1.5 text-base leading-6 font-semibold active:scale-[0.98] transition-all cursor-pointer disabled:opacity-60"
+              type="button"
+            >
+              <MaterialIcon
+                name="add"
+                className="text-lg text-primary-dark"
+              />
+              <span>{extendingText ?? "Watch 10 more clips today"}</span>
+            </button>
+          ) : (
+            <p className="mt-1 text-sm leading-5 text-on-surface-variant px-2">
+              {isUserAuthenticated()
+                ? "Daily extension limit reached — your mindful feed refreshes at Fajr."
+                : "Sign in to customize your daily mindful limit and save reflections."}
+            </p>
+          )}
         </div>
       </div>
 
@@ -210,10 +220,10 @@ export function AllCaughtUpView({
           <MaterialIcon name="psychology_alt" className="text-[22px]" />
         </div>
         <div className="flex-1 min-w-0">
-          <span className="text-[11px] leading-3.5 text-secondary font-semibold uppercase tracking-wider block">
+          <span className="text-xs leading-4 text-secondary font-semibold uppercase tracking-wider block">
             Contemplation Prompt
           </span>
-          <p className="text-[13px] leading-4.5 text-on-surface font-medium mt-0.5">
+          <p className="text-base leading-6 text-on-surface font-medium mt-0.5">
             Which teaching resonated most with you during this session? Write a
             short reflection or make a quiet du&apos;a before continuing your
             day.

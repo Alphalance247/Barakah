@@ -5,12 +5,13 @@ import { useRouter } from "next/navigation";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { MaterialIcon } from "@/components/common/MaterialIcon";
 import { MAX_CLIP_DURATION_SECONDS } from "@/constants/barakah";
-import { apiRequest } from "@/lib/apiClient";
+import { apiRequest, getCookieAuthUser } from "@/lib/apiClient";
 
 export interface UploadedMediaItem {
   id: string;
   name: string;
   url: string;
+  file?: File;
   mediaType: "image" | "video";
   duration?: string;
   rawDurationSeconds?: number;
@@ -18,6 +19,8 @@ export interface UploadedMediaItem {
   wasAutoTrimmed?: boolean;
   sizeLabel: string;
 }
+
+const MAX_UPLOAD_BYTES = 50 * 1024 * 1024; // 50 MB
 
 const INSPIRE_TAGS = ["#Tafsir", "#MorningAdhkar", "#Patience", "#Dua"];
 
@@ -70,13 +73,11 @@ export function SubmitClipForm() {
   ]);
   const [isAddingTopic, setIsAddingTopic] = useState(false);
   const [newTopicInput, setNewTopicInput] = useState("");
-  const [scholarName, setScholarName] = useState("Dr. Omar Suleiman");
+  const [scholarName, setScholarName] = useState("");
   const [isEditingScholar, setIsEditingScholar] = useState(false);
-  const [quranReference, setQuranReference] = useState("Surah Ad-Duha (93:5)");
+  const [quranReference, setQuranReference] = useState("");
   const [isEditingQuranRef, setIsEditingQuranRef] = useState(false);
-  const [audioTrack, setAudioTrack] = useState(
-    "Gentle Rain & Calm Recitation • Mishary Rashid"
-  );
+  const [audioTrack, setAudioTrack] = useState("");
   const [isEditingAudio, setIsEditingAudio] = useState(false);
   const [locationName, setLocationName] = useState("");
   const [isEditingLocation, setIsEditingLocation] = useState(false);
@@ -85,6 +86,7 @@ export function SubmitClipForm() {
   const [shareGlobalExplore, setShareGlobalExplore] = useState(true);
   const [aiAudioTranscription, setAiAudioTranscription] = useState(true);
   const [isSubmitted, setIsSubmitted] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const activeItem =
     mediaItems.find((item) => item.id === selectedId) ?? mediaItems[0] ?? null;
@@ -97,6 +99,12 @@ export function SubmitClipForm() {
 
     if (files.length === 0) {
       setPickerError("Please choose an image or video file from your device.");
+      return;
+    }
+
+    const oversized = files.find((f) => f.size > MAX_UPLOAD_BYTES);
+    if (oversized) {
+      setPickerError("File must be 50 MB or smaller.");
       return;
     }
 
@@ -147,6 +155,7 @@ export function SubmitClipForm() {
         id,
         name: cleanName,
         url,
+        file,
         mediaType: isVideo ? "video" : "image",
         duration: isVideo ? "00:00" : undefined,
         rawDurationSeconds: isVideo ? 60 : undefined,
@@ -257,8 +266,33 @@ export function SubmitClipForm() {
   };
 
   const submitClipMutation = useMutation({
-    mutationFn: () =>
-      apiRequest("/content/submit", {
+    mutationFn: async () => {
+      let uploadedVideoUrl = "";
+      let uploadedPosterUrl = "";
+      let uploadedStorageKey = "";
+
+      if (activeItem?.file) {
+        const formData = new FormData();
+        formData.append("file", activeItem.file);
+        const uploaded = await apiRequest<{
+          url: string;
+          storage_key: string;
+          media_type: "image" | "video";
+        }>("/content/upload-media", {
+          method: "POST",
+          data: formData,
+          timeout: 120000,
+        });
+        uploadedStorageKey = uploaded.storage_key;
+        if (uploaded.media_type === "video") {
+          uploadedVideoUrl = uploaded.url;
+        } else {
+          uploadedPosterUrl = uploaded.url;
+        }
+      }
+
+      const currentUser = getCookieAuthUser();
+      return apiRequest("/content/submit", {
         method: "POST",
         data: {
           format,
@@ -274,9 +308,16 @@ export function SubmitClipForm() {
             MAX_CLIP_DURATION_SECONDS
           ),
           was_auto_trimmed: Boolean(activeItem?.wasAutoTrimmed),
+          video_url: uploadedVideoUrl,
+          poster_url: uploadedPosterUrl,
+          storage_key: uploadedStorageKey,
           lecture_url: lectureUrl.trim(),
           topics,
-          scholar_name: scholarName.trim() || "Al-Mashood",
+          scholar_name:
+            scholarName.trim() ||
+            currentUser?.full_name ||
+            currentUser?.username ||
+            "",
           quran_reference: quranReference.trim(),
           audio_track: audioTrack.trim(),
           location_name: locationName.trim(),
@@ -284,19 +325,26 @@ export function SubmitClipForm() {
           share_global_explore: shareGlobalExplore,
           ai_audio_transcription: aiAudioTranscription,
         },
-      }),
+      });
+    },
     onSuccess: () => {
+      setSubmitError(null);
       setIsSubmitted(true);
       queryClient.invalidateQueries({ queryKey: ["my-profile"] });
       queryClient.invalidateQueries({ queryKey: ["home-feed"] });
     },
-    onError: () => {
-      setIsSubmitted(true);
+    onError: (err) => {
+      setSubmitError(
+        err instanceof Error
+          ? err.message
+          : "Upload failed. Please check your file (<= 50 MB) and connection, then try again."
+      );
     },
   });
 
   const handleShareSubmit = () => {
     if (submitClipMutation.isPending) return;
+    setSubmitError(null);
     submitClipMutation.mutate();
   };
 
@@ -310,28 +358,28 @@ export function SubmitClipForm() {
         <header className="fixed top-0 inset-x-0 z-50 bg-surface/85 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.03)]">
           <div className="h-16 px-4 max-w-120 mx-auto flex items-center justify-between">
             <div className="flex items-center gap-1">
-              <button
-                aria-label="Cancel or Go Back"
-                onClick={() => router.push("/feed")}
-                className="min-w-11 h-11 px-1 flex items-center justify-center rounded-full text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer"
-                type="button"
-              >
-                <MaterialIcon name="close" className="text-2xl" />
-              </button>
-            </div>
-            <div className="flex-1 text-center">
-              <h1 className="text-lg leading-6 font-semibold text-on-surface tracking-tight truncate px-2">
-                Media Picker
-              </h1>
-            </div>
-            <div className="flex items-center justify-end gap-1">
-              <button
-                onClick={handleProceedToDetails}
-                className="min-w-11 h-11 px-4 flex items-center justify-center rounded-full bg-primary-container text-on-primary text-sm leading-5 font-semibold shadow-2xs hover:bg-primary-dark transition-colors cursor-pointer"
-                type="button"
-              >
-                <span>Share</span>
-              </button>
+                <button
+                  aria-label="Cancel or Go Back"
+                  onClick={() => router.push("/feed")}
+                  className="w-12 h-12 flex items-center justify-center rounded-full text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer"
+                  type="button"
+                >
+                  <MaterialIcon name="close" className="text-2xl" />
+                </button>
+              </div>
+              <div className="flex-1 text-center">
+                <h1 className="text-lg leading-6 font-semibold text-on-surface tracking-tight truncate px-2">
+                  Media Picker
+                </h1>
+              </div>
+              <div className="flex items-center justify-end gap-1">
+                <button
+                  onClick={handleProceedToDetails}
+                  className="min-w-12 min-h-12 px-5 flex items-center justify-center rounded-full bg-primary-container text-on-primary text-base leading-6 font-semibold shadow-2xs hover:bg-primary-dark transition-colors cursor-pointer"
+                  type="button"
+                >
+                  <span>Share</span>
+                </button>
               <div className="w-8 h-8 rounded-full bg-primary-dark flex items-center justify-center shrink-0">
                 <MaterialIcon name="person" className="text-on-primary text-lg" />
               </div>
@@ -758,7 +806,7 @@ export function SubmitClipForm() {
             <button
               aria-label="Cancel or Go Back"
               onClick={() => setStep("picker")}
-              className="min-w-11 h-11 px-1 flex items-center justify-center rounded-full text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer"
+              className="w-12 h-12 flex items-center justify-center rounded-full text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer"
               type="button"
             >
               <MaterialIcon name="close" className="text-2xl" />
@@ -772,7 +820,7 @@ export function SubmitClipForm() {
           <div className="flex items-center justify-end gap-1">
             <button
               onClick={handleShareSubmit}
-              className="min-w-11 h-11 px-4 flex items-center justify-center rounded-full bg-primary-container text-on-primary text-sm leading-5 font-semibold shadow-2xs hover:bg-primary-dark transition-colors cursor-pointer"
+              className="min-w-12 min-h-12 px-5 flex items-center justify-center rounded-full bg-primary-container text-on-primary text-base leading-6 font-semibold shadow-2xs hover:bg-primary-dark transition-colors cursor-pointer"
               type="button"
             >
               <span>Share</span>
@@ -1262,15 +1310,34 @@ export function SubmitClipForm() {
 
             {/* Final Submission & Intention Anchor */}
             <div className="flex flex-col gap-2 pt-2">
+              {submitError && (
+                <div
+                  role="alert"
+                  className="px-4 py-3 rounded-xl bg-error/10 border border-error/25 text-error text-xs leading-4.5 font-medium"
+                >
+                  {submitError}
+                </div>
+              )}
               <button
                 onClick={handleShareSubmit}
-                className="w-full h-13 py-3 px-6 rounded-full bg-primary-dark text-on-primary text-sm leading-5 font-semibold shadow-md hover:bg-primary-container active:scale-[0.99] transition-all flex items-center justify-center gap-2 cursor-pointer"
+                disabled={submitClipMutation.isPending}
+                className="w-full h-13 py-3 px-6 rounded-full bg-primary-dark text-on-primary text-sm leading-5 font-semibold shadow-md hover:bg-primary-container active:scale-[0.99] transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
                 type="button"
               >
-                <MaterialIcon name="send" className="text-xl"
+                <MaterialIcon
+                  name={
+                    submitClipMutation.isPending ? "progress_activity" : "send"
+                  }
+                  className={`text-xl ${
+                    submitClipMutation.isPending ? "animate-spin" : ""
+                  }`}
                   style={{ fontVariationSettings: "'FILL' 1" }}
-                 />
-                <span>Share to Barakah</span>
+                />
+                <span>
+                  {submitClipMutation.isPending
+                    ? "Uploading & Submitting..."
+                    : "Share to Barakah"}
+                </span>
               </button>
               <div className="flex items-center justify-center gap-1.5 text-center text-outline">
                 <MaterialIcon name="lock" className="text-sm" />

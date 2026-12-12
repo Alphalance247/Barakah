@@ -14,7 +14,7 @@ export function TopicChip({ name, selected = false, onClick }: TopicChipProps) {
     <button
       type="button"
       onClick={onClick}
-      className={`inline-flex min-h-10 items-center gap-1.5 rounded-3xl px-4 py-2 text-sm font-medium transition-colors duration-200 cursor-pointer ${
+      className={`inline-flex min-h-12 items-center gap-1.5 rounded-3xl px-4 py-2.5 text-base font-medium transition-colors duration-200 cursor-pointer ${
         selected
           ? "bg-soft-tint border border-primary text-primary"
           : "bg-surface border border-soft-tint text-foreground hover:bg-soft-tint/60"

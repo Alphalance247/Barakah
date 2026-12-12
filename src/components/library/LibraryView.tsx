@@ -60,12 +60,6 @@ export interface LibraryApiResponse {
   curated_and_verified: boolean;
   popular_clips: LibraryPopularClip[];
   explore_clips: LibraryExploreClip[];
-  adhkar_audio_drawer: {
-    title: string;
-    reciter: string;
-    duration: string;
-    audio_url: string;
-  };
 }
 
 export type LibraryFilterId =
@@ -85,13 +79,28 @@ const FILTER_CHIPS: { id: LibraryFilterId; label: string }[] = [
   { id: "akhlaq", label: "Character (Akhlaq)" },
 ];
 
-export function LibraryView() {
+const VALID_FILTERS = new Set<string>(FILTER_CHIPS.map((c) => c.id));
+
+interface LibraryViewProps {
+  initialTopic?: string;
+}
+
+export function LibraryView({ initialTopic }: LibraryViewProps = {}) {
   const router = useRouter();
   const queryClient = useQueryClient();
 
-  const [searchQuery, setSearchQuery] = useState("");
-  const [activeFilter, setActiveFilter] = useState<LibraryFilterId>("all");
-  const [isAdhkarDrawerPlaying, setIsAdhkarDrawerPlaying] = useState(false);
+  const normalizedInitial = (initialTopic || "").trim().toLowerCase();
+  const matchedFilter: LibraryFilterId = VALID_FILTERS.has(normalizedInitial)
+    ? (normalizedInitial as LibraryFilterId)
+    : "all";
+  const initialQueryFromTopic =
+    normalizedInitial && !VALID_FILTERS.has(normalizedInitial)
+      ? normalizedInitial.replace(/-/g, " ")
+      : "";
+
+  const [searchQuery, setSearchQuery] = useState(initialQueryFromTopic);
+  const [activeFilter, setActiveFilter] =
+    useState<LibraryFilterId>(matchedFilter);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   const triggerToast = (msg: string) => {
@@ -144,11 +153,6 @@ export function LibraryView() {
 
   const popularClips = libraryQuery.data?.popular_clips ?? [];
   const exploreClips = libraryQuery.data?.explore_clips ?? [];
-  const adhkarDrawer = libraryQuery.data?.adhkar_audio_drawer ?? {
-    title: "Morning Remembrance (Adhkar)",
-    reciter: "Mishary Alafasy",
-    duration: "8 mins",
-  };
 
   return (
     <div className="flex flex-col w-full">
@@ -174,7 +178,7 @@ export function LibraryView() {
             <span>Curated &amp; Verified</span>
           </div>
         </div>
-        <p className="text-sm leading-5 text-on-surface-variant max-w-sm">
+        <p className="text-base leading-6 text-on-surface-variant max-w-sm">
           Curated Islamic knowledge, verified by scholars and categorized for
           mindful learning.
         </p>
@@ -189,7 +193,7 @@ export function LibraryView() {
           <input
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full h-12 pl-11 pr-11 bg-surface-container-lowest text-on-surface placeholder:text-outline text-sm leading-5 rounded-full shadow-[0_4px_20px_-2px_rgba(27,42,38,0.04)] focus:outline-none focus:shadow-[0_8px_24px_-4px_rgba(15,92,77,0.12)] transition-all"
+            className="w-full h-12 pl-11 pr-12 bg-surface-container-lowest text-on-surface placeholder:text-outline text-base leading-6 rounded-full shadow-[0_4px_20px_-2px_rgba(27,42,38,0.04)] focus:outline-none focus:shadow-[0_8px_24px_-4px_rgba(15,92,77,0.12)] transition-all"
             placeholder="Search by title, speaker, or topic..."
             type="text"
           />
@@ -197,10 +201,12 @@ export function LibraryView() {
             <button
               aria-label="Clear search"
               onClick={() => setSearchQuery("")}
-              className="absolute right-3.5 flex items-center justify-center w-6 h-6 rounded-full bg-surface-container text-on-surface-variant hover:text-primary-dark transition-colors cursor-pointer"
+              className="absolute right-0 flex items-center justify-center w-12 h-12 rounded-full text-on-surface-variant hover:text-primary-dark transition-colors cursor-pointer"
               type="button"
             >
-              <MaterialIcon name="close" className="text-base" />
+              <span className="w-7 h-7 rounded-full bg-surface-container flex items-center justify-center">
+                <MaterialIcon name="close" className="text-base" />
+              </span>
             </button>
           )}
         </div>
@@ -208,14 +214,14 @@ export function LibraryView() {
 
       {/* Interactive Filter Tabs / Quick Chips */}
       <section className="mt-4">
-        <div className="flex items-center gap-1 px-4 overflow-x-auto no-scrollbar py-1">
+        <div className="flex items-center gap-1.5 px-4 overflow-x-auto no-scrollbar py-1">
           {FILTER_CHIPS.map((chip) => {
             const isActive = activeFilter === chip.id;
             return (
               <button
                 key={chip.id}
                 onClick={() => setActiveFilter(chip.id)}
-                className={`shrink-0 px-4 h-8 rounded-full text-xs leading-4 flex items-center justify-center transition-all cursor-pointer ${
+                className={`shrink-0 px-4 min-h-12 rounded-full text-sm leading-5 flex items-center justify-center transition-all cursor-pointer ${
                   isActive
                     ? "bg-surface-container-high text-primary-dark font-semibold shadow-2xs"
                     : "bg-surface-container-lowest text-on-surface-variant hover:bg-surface-container font-medium"
@@ -237,7 +243,7 @@ export function LibraryView() {
             message={
               libraryQuery.error instanceof Error
                 ? libraryQuery.error.message
-                : "Please ensure the Django backend server is running."
+                : "We couldn't connect right now. Please check your connection and try again."
             }
             onRetry={() => libraryQuery.refetch()}
           />
@@ -508,39 +514,6 @@ export function LibraryView() {
             ))}
           </div>
         )}
-      </section>
-
-      {/* Scholarly Audio Player Miniature Drawer (Delight Detail) */}
-      <section className="px-4 mb-6">
-        <div className="p-3.5 rounded-lg bg-surface-container flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-full bg-primary-dark flex items-center justify-center text-on-primary shadow-2xs">
-              <MaterialIcon name="graphic_eq" className="text-xl" />
-            </div>
-            <div className="flex flex-col">
-              <span className="text-xs leading-4 text-on-surface font-semibold">
-                {adhkarDrawer.title}
-              </span>
-              <span className="text-[11px] leading-3.5 text-on-surface-variant">
-                {isAdhkarDrawerPlaying
-                  ? `Now reciting • ${adhkarDrawer.reciter}`
-                  : `Continuous calm recitation • ${adhkarDrawer.duration}`}
-              </span>
-            </div>
-          </div>
-          <button
-            aria-label="Play daily recitation"
-            onClick={() => setIsAdhkarDrawerPlaying((prev) => !prev)}
-            className="w-8 h-8 rounded-full bg-surface-container-lowest text-primary-dark flex items-center justify-center shadow-2xs active:scale-95 transition-transform cursor-pointer"
-            type="button"
-          >
-            <MaterialIcon
-              name={isAdhkarDrawerPlaying ? "pause" : "play_arrow"}
-              className="text-lg"
-              style={{ fontVariationSettings: "'FILL' 1" }}
-            />
-          </button>
-        </div>
       </section>
     </div>
   );

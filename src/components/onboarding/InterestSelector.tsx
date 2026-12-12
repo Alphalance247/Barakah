@@ -5,7 +5,11 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { MaterialIcon } from "@/components/common/MaterialIcon";
-import { CardSkeletonGrid } from "@/components/common/UIStates";
+import {
+  CardSkeletonGrid,
+  EmptyState,
+  ErrorState,
+} from "@/components/common/UIStates";
 import {
   apiRequest,
   getCookieAccessToken,
@@ -22,92 +26,11 @@ interface OnboardingTopicCard {
   filledIcon?: boolean;
 }
 
-const ONBOARDING_TOPICS: OnboardingTopicCard[] = [
-  {
-    id: "quran",
-    title: "Quran & Tafsir",
-    clipsLabel: "180+ clips",
-    icon: "menu_book",
-    filledIcon: true,
-  },
-  {
-    id: "prayer",
-    title: "Prayer (Salah)",
-    clipsLabel: "95+ clips",
-    icon: "front_hand",
-  },
-  {
-    id: "seerah",
-    title: "Seerah",
-    clipsLabel: "140+ clips",
-    icon: "explore",
-  },
-  {
-    id: "character",
-    title: "Character (Akhlaq)",
-    clipsLabel: "110+ clips",
-    icon: "psychology",
-  },
-  {
-    id: "family",
-    title: "Family & Youth",
-    clipsLabel: "75+ clips",
-    icon: "diversity_1",
-  },
-  {
-    id: "duas",
-    title: "Duas & Adhkar",
-    clipsLabel: "130+ clips",
-    icon: "favorite",
-  },
-  {
-    id: "fiqh",
-    title: "Fiqh Basics",
-    clipsLabel: "85+ clips",
-    icon: "balance",
-  },
-  {
-    id: "fasting",
-    title: "Fasting & Seasons",
-    clipsLabel: "60+ clips",
-    icon: "bedtime",
-  },
-  {
-    id: "hadith",
-    title: "Hadith & Sunnah",
-    clipsLabel: "165+ clips",
-    icon: "history_edu",
-  },
-  {
-    id: "tazkiyah",
-    title: "Tazkiyah (Soul)",
-    clipsLabel: "90+ clips",
-    icon: "spa",
-  },
-  {
-    id: "identity",
-    title: "Modern Identity",
-    clipsLabel: "105+ clips",
-    icon: "wb_twilight",
-  },
-  {
-    id: "heritage",
-    title: "Islamic Heritage",
-    clipsLabel: "80+ clips",
-    icon: "account_balance",
-  },
-];
-
 export function InterestSelector() {
   const router = useRouter();
-  const [selectedIds, setSelectedIds] = useState<string[]>([
-    "quran",
-    "prayer",
-    "seerah",
-    "character",
-  ]);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
-  // Fetch topics from Django via TanStack Query + Axios, with instant local fallback
+  // Fetch live topics and clip counts strictly from Django `/api/v1/auth/topics`
   const topicsQuery = useQuery({
     queryKey: ["onboarding-topics"],
     queryFn: async () => {
@@ -115,9 +38,8 @@ export function InterestSelector() {
         "/auth/topics",
         { method: "GET" },
       );
-      return res.topics.length > 0 ? res.topics : ONBOARDING_TOPICS;
+      return res.topics;
     },
-    initialData: ONBOARDING_TOPICS,
   });
 
   const saveTopicsMutation = useMutation({
@@ -131,7 +53,7 @@ export function InterestSelector() {
         data: { topic_slugs: topicSlugs },
       }),
     onSuccess: (res) => {
-      const token = getCookieAccessToken() || "session-active";
+      const token = getCookieAccessToken();
       const existingUser = getCookieAuthUser();
       if (res.user) {
         saveAuthSession(token, res.user);
@@ -163,7 +85,7 @@ export function InterestSelector() {
     saveTopicsMutation.mutate(selectedIds);
   };
 
-  const topicsList = topicsQuery.data ?? ONBOARDING_TOPICS;
+  const topicsList = topicsQuery.data ?? [];
 
   return (
     <main className="flex-1 flex flex-col relative w-full min-h-screen bg-surface text-on-surface">
@@ -192,7 +114,7 @@ export function InterestSelector() {
           <Link
             href="/auth"
             aria-label="Go back"
-            className="flex items-center justify-center w-10 h-10 rounded-full bg-surface-container hover:bg-surface-container-high active:scale-95 transition-all text-on-surface"
+            className="flex items-center justify-center w-12 h-12 rounded-full bg-surface-container hover:bg-surface-container-high active:scale-95 transition-all text-on-surface"
           >
             <MaterialIcon name="arrow_back" className="text-xl" />
           </Link>
@@ -264,10 +186,32 @@ export function InterestSelector() {
           </div>
         </section>
 
-        {/* Topics Grid (Selectable Curated Cards) */}
+        {/* Topics Grid (Selectable Curated Cards from Server) */}
         {topicsQuery.isLoading ? (
           <div className="my-2 pb-36">
             <CardSkeletonGrid count={6} columns={2} aspect="compact" />
+          </div>
+        ) : topicsQuery.isError ? (
+          <div className="my-4 pb-36 relative z-10">
+            <ErrorState
+              title="Unable to load topics"
+              message={
+                topicsQuery.error instanceof Error
+                  ? topicsQuery.error.message
+                  : "Please check your connection and try again."
+              }
+              onRetry={() => topicsQuery.refetch()}
+            />
+          </div>
+        ) : topicsList.length === 0 ? (
+          <div className="my-4 pb-36 relative z-10">
+            <EmptyState
+              icon="category"
+              title="No topics available yet"
+              description="You can skip for now and browse your daily feed directly."
+              actionLabel="Continue to Feed"
+              actionHref="/feed"
+            />
           </div>
         ) : (
           <div className="grid grid-cols-2 gap-2.5 my-2 pb-36 relative z-10">

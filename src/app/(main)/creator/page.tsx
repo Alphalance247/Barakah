@@ -1,5 +1,5 @@
-import { PublicProfileView } from "@/components/profile";
+import { redirect } from "next/navigation";
 
 export default function DefaultCreatorProfilePage() {
-  return <PublicProfileView handle="almashood" />;
+  redirect("/profile");
 }

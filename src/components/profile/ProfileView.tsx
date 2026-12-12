@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -48,6 +48,7 @@ export interface UserProfileResponse {
   institution: string;
   is_email_verified: boolean;
   is_verified_creator: boolean;
+  notifications_enabled?: boolean;
   badge_title: string;
   daily_watch_limit: 20 | 30 | 50;
   extra_quota_granted?: number;
@@ -64,31 +65,13 @@ export interface UserProfileResponse {
   submissions: ProfileMediaCard[];
 }
 
-const DEFAULT_PROFILE_AVATAR =
-  "https://lh3.googleusercontent.com/aida-public/AB6AXuCPYoKOKjG5dXlYYIr9sS6TQKSgFzdvaVx6MFKwKvD7g86Eo_ruS3W6OkcmEQYDqRWXJHMq3k9SjuB2YacENIJD6ugSRn0vNexCipfHHexs6JbyCYoSU0s3qcbZvxkEL9edtG9qy3KDbQf3yJAwOL9FhqcQl8ppQIXKJVNFmMbhw8Ckv7JjT2v_FGiCHsYD5bPfZql03b6AvOvl1bkV0trJgljdBohVT4cq3WH7kCs";
-
-const CURATED_AVATAR_PRESETS: { label: string; url: string }[] = [
-  {
-    label: "Sanctuary Scholar",
-    url: DEFAULT_PROFILE_AVATAR,
-  },
-  {
-    label: "Al-Azhar Portrait",
-    url: "https://lh3.googleusercontent.com/aida-public/AB6AXuDQJjRkz_bGa6CkvIUG9qyKhajX0bv0rjmA8KWgedodUDI85TBlXVzTqeO0hfZ6aP5WCfujmuZEsMKBx3ScuENphqEfScl3CuUDFzBZjSCwBXFSWNPdvoGdPC3MVmIjbytZwevzbJ0G-iawZQzhR4qNpfYKcCJZa6DToXf86pJTYgsbEUOsfoDa-rsJlTAH1EYxTlRhjncyIEjbdlIhI_4l-m7viwha76CcKCNKBag",
-  },
-  {
-    label: "Fajr Reflection",
-    url: "https://lh3.googleusercontent.com/aida-public/AB6AXuDTjBYUNCtw6WFjawNCFE3YA3Vc-TqmysjuMM4ewsZVd_5ERBfPb4_8KGyeo4X_oeGpuIUGfjkJeqdNy6y5txGanG6eTcLYmK3EUzGEo_pWOuw9-sEJeUDzs1hC6JxA6g171cBYo8YCU88GkA41M4LkkeF3xVXGCwBW6q6eHQqogo8qtKy9fXVW0pkWkZ2BRprBgQungDCiaIgpP4VLOYdsGmC3V9GcmUV5dKDNmGI",
-  },
-  {
-    label: "Jannah Courtyard",
-    url: "https://lh3.googleusercontent.com/aida-public/AB6AXuAUVZ1yV-YnUDCIkcV4hGZuqN4kcpf6vfBFWYsju7DaMS7tPi6-un16tmITRwelSCSNpwoS3yGfHv-vLFlmlPFmGRINvdiETfK7WYuECLzlajpNBpederD_gxOYC-UDwZc1oHyB5xUnmO2GWTjSsKOnY-rStSF8o27PtwKRSMXp0vLZu4AP0UwgUt72G_rbiUateQi6JqFQX5AYoQ8J8K_TKUnWGBp49_YSWAu4sDc",
-  },
-  {
-    label: "Andalusian Arch",
-    url: "https://lh3.googleusercontent.com/aida-public/AB6AXuDsM9S0uRTo2joSjaXYgdDw4tUHtQFud_LDSzagLOeW-w8noX46q6F4Y5cefYIVqCvHG7sWGhThvUdA7GBr1_-hNWlgFNmoLUFKT7ASfXMIcMMT5Quhd1BxPHUa-PKBGamzM24ACG-fEefc8_DP0RGq2rirMeLxWh0jL1qw8VKnMBnqy7OHEhZ3uiK6i1s4tRqrgJ_0n-apMSkc-BNeLpDUxKs63edr0Z8gHl_xKXI",
-  },
-];
+function sanitizeAvatarUrl(url?: string | null): string {
+  const trimmed = (url || "").trim();
+  if (!trimmed || trimmed.includes("lh3.googleusercontent.com/aida-public")) {
+    return "";
+  }
+  return trimmed;
+}
 
 function formatCompactCount(count: number): string {
   if (count >= 1000) {
@@ -134,13 +117,17 @@ export function ProfileView() {
     cookieUser?.badge_title || "Verified Creator • Tadabbur"
   );
   const [avatarUrl, setAvatarUrl] = useState(
-    cookieUser?.avatar_url || DEFAULT_PROFILE_AVATAR
+    sanitizeAvatarUrl(cookieUser?.avatar_url)
   );
   const [pendingAvatarUrl, setPendingAvatarUrl] = useState(
-    cookieUser?.avatar_url || DEFAULT_PROFILE_AVATAR
+    sanitizeAvatarUrl(cookieUser?.avatar_url)
   );
+  const [pendingAvatarFile, setPendingAvatarFile] = useState<File | null>(null);
   const [dailyLimit, setDailyLimit] = useState<20 | 30 | 50>(
     (cookieUser?.daily_watch_limit as 20 | 30 | 50) || 20
+  );
+  const [notificationsEnabled, setNotificationsEnabled] = useState<boolean>(
+    Boolean(cookieUser?.notifications_enabled)
   );
   const [pendingLimit, setPendingLimit] = useState<20 | 30 | 50>(20);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -157,28 +144,34 @@ export function ProfileView() {
       apiRequest<UserProfileResponse>("/profiles/me", { method: "GET" }),
   });
 
-  useEffect(() => {
-    if (profileQuery.data && !isEditingProfile) {
-      const p = profileQuery.data;
-      setDisplayName(p.full_name);
-      setUsernameInput(p.username);
-      setBio(p.bio);
-      setSpecialty(p.specialty || "Tadabbur");
-      setInstitution(p.institution || "Barakah Sanctuary");
-      setBadgeTitle(p.badge_title || "Verified Creator • Tadabbur");
-      if (p.avatar_url) {
-        setAvatarUrl(p.avatar_url);
-        setPendingAvatarUrl(p.avatar_url);
-      }
-      if (
-        p.daily_watch_limit === 20 ||
-        p.daily_watch_limit === 30 ||
-        p.daily_watch_limit === 50
-      ) {
-        setDailyLimit(p.daily_watch_limit);
-      }
+  const [syncedProfileData, setSyncedProfileData] = useState<
+    UserProfileResponse | undefined
+  >(undefined);
+  if (
+    profileQuery.data &&
+    !isEditingProfile &&
+    profileQuery.data !== syncedProfileData
+  ) {
+    const p = profileQuery.data;
+    setSyncedProfileData(p);
+    setDisplayName(p.full_name);
+    setUsernameInput(p.username);
+    setBio(p.bio);
+    setSpecialty(p.specialty || "Tadabbur");
+    setInstitution(p.institution || "Barakah Sanctuary");
+    setBadgeTitle(p.badge_title || "Verified Creator • Tadabbur");
+    setNotificationsEnabled(Boolean(p.notifications_enabled));
+    const cleanAvatar = sanitizeAvatarUrl(p.avatar_url);
+    setAvatarUrl(cleanAvatar);
+    setPendingAvatarUrl(cleanAvatar);
+    if (
+      p.daily_watch_limit === 20 ||
+      p.daily_watch_limit === 30 ||
+      p.daily_watch_limit === 50
+    ) {
+      setDailyLimit(p.daily_watch_limit);
     }
-  }, [profileQuery.data, isEditingProfile]);
+  }
 
   // Optimistic mutation for updating profile fields & avatar (`PATCH /api/v1/profiles/me`)
   const updateProfileMutation = useMutation({
@@ -190,6 +183,7 @@ export function ProfileView() {
       specialty?: string;
       institution?: string;
       badge_title?: string;
+      notifications_enabled?: boolean;
     }) =>
       apiRequest<UserProfileResponse>("/profiles/me", {
         method: "PATCH",
@@ -231,6 +225,7 @@ export function ProfileView() {
         specialty: updatedProfile.specialty,
         institution: updatedProfile.institution,
         badge_title: updatedProfile.badge_title,
+        notifications_enabled: updatedProfile.notifications_enabled,
       });
       queryClient.invalidateQueries({ queryKey: ["my-profile"] });
       queryClient.invalidateQueries({ queryKey: ["public-creator"] });
@@ -288,32 +283,67 @@ export function ProfileView() {
     },
   });
 
-  // Handle local device photo upload -> Data URL -> immediate backend save
+  const uploadAvatarMutation = useMutation({
+    mutationFn: (file: File) => {
+      const formData = new FormData();
+      formData.append("file", file);
+      return apiRequest<UserProfileResponse>("/profiles/me/avatar", {
+        method: "POST",
+        data: formData,
+        timeout: 60000,
+      });
+    },
+    onSuccess: (updatedProfile) => {
+      queryClient.setQueryData(["my-profile"], updatedProfile);
+      const cleanAvatar = sanitizeAvatarUrl(updatedProfile.avatar_url);
+      setAvatarUrl(cleanAvatar);
+      setPendingAvatarUrl(cleanAvatar);
+      setPendingAvatarFile(null);
+      updateCookieAuthUser({ avatar_url: cleanAvatar });
+      queryClient.invalidateQueries({ queryKey: ["my-profile"] });
+      queryClient.invalidateQueries({ queryKey: ["public-creator"] });
+      triggerToast("Profile avatar updated");
+    },
+    onError: (err) => {
+      triggerToast(
+        err instanceof Error ? err.message : "Could not upload profile photo"
+      );
+    },
+  });
+
+  // Handle local device photo upload -> preview via object URL, upload multipart to S3
   const handleAvatarFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 2.5 * 1024 * 1024) {
-      triggerToast("Please choose an image smaller than 2.5 MB");
+    if (file.size > 5 * 1024 * 1024) {
+      triggerToast("Please choose an image smaller than 5 MB");
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setPendingAvatarUrl(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
+    if (pendingAvatarUrl.startsWith("blob:")) {
+      URL.revokeObjectURL(pendingAvatarUrl);
+    }
+    setPendingAvatarFile(file);
+    setPendingAvatarUrl(URL.createObjectURL(file));
   };
 
   const handleSaveAvatar = () => {
-    if (!pendingAvatarUrl.trim()) return;
-    setAvatarUrl(pendingAvatarUrl);
     setShowAvatarModal(false);
+    if (pendingAvatarFile) {
+      uploadAvatarMutation.mutate(pendingAvatarFile);
+      return;
+    }
+    const cleanNext =
+      pendingAvatarUrl.startsWith("blob:") || pendingAvatarUrl.startsWith("data:")
+        ? ""
+        : sanitizeAvatarUrl(pendingAvatarUrl);
+    setAvatarUrl(cleanNext);
     updateProfileMutation.mutate(
-      { avatar_url: pendingAvatarUrl },
+      { avatar_url: cleanNext },
       {
         onSuccess: () => {
-          triggerToast("Profile avatar updated");
+          triggerToast(
+            cleanNext ? "Profile avatar updated" : "Profile photo removed"
+          );
         },
       }
     );
@@ -373,6 +403,12 @@ export function ProfileView() {
   const followingCount = profileQuery.data?.following_count ?? 0;
   const uploadsCount =
     profileQuery.data?.uploads_count ?? lecturesList.length;
+  const cleanUsername = usernameInput.trim().replace(/^@/, "");
+  const publicProfileHref = cleanUsername ? `/creator/${cleanUsername}` : "";
+  const profileInitial = (displayName || cleanUsername || "B")
+    .trim()
+    .charAt(0)
+    .toUpperCase();
   const savedCount = profileQuery.data?.saved_count ?? savedList.length;
   const submissionsCount =
     profileQuery.data?.submissions_count ?? submissionsList.length;
@@ -393,7 +429,7 @@ export function ProfileView() {
             </span>
           </Link>
           <div className="flex items-center gap-2">
-            <h1 className="text-sm leading-5 text-on-surface font-semibold">
+            <h1 className="text-base leading-6 text-on-surface font-semibold">
               Profile
             </h1>
             <button
@@ -402,7 +438,7 @@ export function ProfileView() {
                 const el = document.getElementById("account-preferences");
                 el?.scrollIntoView({ behavior: "smooth" });
               }}
-              className="w-9 h-9 rounded-full bg-surface-container-low text-on-surface-variant hover:text-primary-dark flex items-center justify-center transition-colors cursor-pointer"
+              className="w-12 h-12 rounded-full bg-surface-container-low text-on-surface-variant hover:text-primary-dark flex items-center justify-center transition-colors cursor-pointer"
               aria-label="Account Settings"
             >
               <MaterialIcon name="settings" className="text-xl" />
@@ -434,11 +470,17 @@ export function ProfileView() {
                 aria-label="Edit profile avatar"
                 className="relative block w-20 h-20 rounded-full overflow-hidden shadow-md cursor-pointer focus:outline-none"
               >
-                <img
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform"
-                  alt={displayName}
-                  src={avatarUrl}
-                />
+                {avatarUrl ? (
+                  <img
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                    alt={displayName}
+                    src={avatarUrl}
+                  />
+                ) : (
+                  <span className="w-full h-full bg-primary-dark text-on-primary text-2xl font-bold flex items-center justify-center">
+                    {profileInitial}
+                  </span>
+                )}
                 <div className="absolute inset-0 bg-black/35 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white">
                   <MaterialIcon name="edit" className="text-lg" />
                 </div>
@@ -515,7 +557,7 @@ export function ProfileView() {
                 className="w-full mt-3 flex flex-col gap-2.5 text-left bg-surface-container-low p-3.5 rounded-xl border border-surface-container-high/60"
               >
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold text-primary-dark">
+                  <span className="text-base font-bold text-primary-dark">
                     Edit Profile Information
                   </span>
                   <button
@@ -524,77 +566,77 @@ export function ProfileView() {
                       setPendingAvatarUrl(avatarUrl);
                       setShowAvatarModal(true);
                     }}
-                    className="text-[11px] font-semibold text-primary-dark hover:underline flex items-center gap-1 cursor-pointer"
+                    className="min-h-12 px-2 text-sm font-semibold text-primary-dark hover:underline flex items-center gap-1 cursor-pointer"
                   >
-                    <MaterialIcon name="image" className="text-sm" />
+                    <MaterialIcon name="image" className="text-base" />
                     <span>Change Avatar</span>
                   </button>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div className="flex flex-col gap-1">
-                    <label className="text-[11px] font-semibold text-on-surface">
+                    <label className="text-sm font-semibold text-on-surface">
                       Display Name
                     </label>
                     <input
                       type="text"
                       value={displayName}
                       onChange={(e) => setDisplayName(e.target.value)}
-                      className="w-full px-3 py-1.5 rounded-lg bg-surface-container-lowest text-xs text-on-surface focus:outline-none"
+                      className="w-full min-h-12 px-3.5 py-2 rounded-xl bg-surface-container-lowest text-base text-on-surface focus:outline-none"
                       placeholder="Full Name"
                     />
                   </div>
                   <div className="flex flex-col gap-1">
-                    <label className="text-[11px] font-semibold text-on-surface">
+                    <label className="text-sm font-semibold text-on-surface">
                       Handle (@username)
                     </label>
                     <input
                       type="text"
                       value={usernameInput}
                       onChange={(e) => setUsernameInput(e.target.value)}
-                      className="w-full px-3 py-1.5 rounded-lg bg-surface-container-lowest text-xs text-on-surface focus:outline-none"
+                      className="w-full min-h-12 px-3.5 py-2 rounded-xl bg-surface-container-lowest text-base text-on-surface focus:outline-none"
                       placeholder="tariq.hashimi"
                     />
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div className="flex flex-col gap-1">
-                    <label className="text-[11px] font-semibold text-on-surface">
+                    <label className="text-sm font-semibold text-on-surface">
                       Specialty / Focus
                     </label>
                     <input
                       type="text"
                       value={specialty}
                       onChange={(e) => setSpecialty(e.target.value)}
-                      className="w-full px-3 py-1.5 rounded-lg bg-surface-container-lowest text-xs text-on-surface focus:outline-none"
+                      className="w-full min-h-12 px-3.5 py-2 rounded-xl bg-surface-container-lowest text-base text-on-surface focus:outline-none"
                       placeholder="e.g. Tadabbur, Quranic Studies"
                     />
                   </div>
                   <div className="flex flex-col gap-1">
-                    <label className="text-[11px] font-semibold text-on-surface">
+                    <label className="text-sm font-semibold text-on-surface">
                       Institution / Sanctuary
                     </label>
                     <input
                       type="text"
                       value={institution}
                       onChange={(e) => setInstitution(e.target.value)}
-                      className="w-full px-3 py-1.5 rounded-lg bg-surface-container-lowest text-xs text-on-surface focus:outline-none"
+                      className="w-full min-h-12 px-3.5 py-2 rounded-xl bg-surface-container-lowest text-base text-on-surface focus:outline-none"
                       placeholder="e.g. Barakah Sanctuary"
                     />
                   </div>
                 </div>
 
                 <div className="flex flex-col gap-1">
-                  <label className="text-[11px] font-semibold text-on-surface">
+                  <label className="text-sm font-semibold text-on-surface">
                     Bio (max 320 chars)
                   </label>
                   <textarea
-                    rows={2}
+                    rows={3}
                     maxLength={320}
                     value={bio}
                     onChange={(e) => setBio(e.target.value)}
-                    className="w-full px-3 py-1.5 rounded-lg bg-surface-container-lowest text-xs text-on-surface focus:outline-none resize-none"
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-surface-container-lowest text-base text-on-surface focus:outline-none resize-none"
                   />
                 </div>
 
@@ -602,14 +644,14 @@ export function ProfileView() {
                   <button
                     type="button"
                     onClick={() => setIsEditingProfile(false)}
-                    className="px-3 py-1.5 rounded-lg bg-surface-container text-on-surface-variant text-xs font-medium cursor-pointer"
+                    className="min-h-12 px-4 rounded-full bg-surface-container text-on-surface-variant text-base font-medium cursor-pointer"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
                     disabled={updateProfileMutation.isPending}
-                    className="px-4 py-1.5 rounded-lg bg-primary-dark text-on-primary text-xs font-semibold cursor-pointer disabled:opacity-60"
+                    className="min-h-12 px-5 rounded-full bg-primary-dark text-on-primary text-base font-semibold cursor-pointer disabled:opacity-60"
                   >
                     {updateProfileMutation.isPending
                       ? "Saving..."
@@ -618,64 +660,104 @@ export function ProfileView() {
                 </div>
               </form>
             ) : (
-              <p className="text-[13px] leading-4.5 text-on-surface-variant mt-1.5 max-w-sm">
+              <p className="text-base leading-6 text-on-surface-variant mt-2 max-w-sm">
                 {bio}
               </p>
             )}
 
             {/* Action Buttons Row */}
-            <div className="flex items-center gap-2 mt-3 w-full">
+            <div className="flex items-center gap-2 mt-4 w-full">
               <button
                 type="button"
                 onClick={() => setIsEditingProfile((prev) => !prev)}
-                className="flex-1 py-1.5 px-2 rounded-lg bg-primary-dark text-on-primary text-xs leading-4 font-medium shadow-2xs hover:opacity-90 transition-opacity flex items-center justify-center gap-1 cursor-pointer"
+                className="flex-1 min-h-12 px-4 rounded-full bg-primary-dark text-on-primary text-sm leading-5 font-semibold shadow-2xs hover:opacity-90 transition-opacity flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <MaterialIcon name="edit" className="text-base" />
+                <MaterialIcon name="edit" className="text-lg" />
                 <span>{isEditingProfile ? "Close Editor" : "Edit Profile"}</span>
               </button>
-              <Link
-                href={`/creator/${usernameInput.replace(/^@/, "") || "almashood"}`}
-                className="py-1.5 px-2.5 rounded-lg bg-surface-container-low text-primary-dark hover:bg-surface-container text-xs leading-4 font-medium transition-colors flex items-center justify-center gap-1"
-              >
-                <MaterialIcon name="person" className="text-base" />
-                <span>Public Profile</span>
-              </Link>
+              {publicProfileHref && (
+                <Link
+                  href={publicProfileHref}
+                  className="min-h-12 px-4 rounded-full bg-surface-container-low text-primary-dark hover:bg-surface-container text-sm leading-5 font-semibold transition-colors flex items-center justify-center gap-1.5"
+                >
+                  <MaterialIcon name="person" className="text-lg" />
+                  <span>Public</span>
+                </Link>
+              )}
               <button
                 type="button"
-                onClick={() =>
-                  triggerToast("Profile link copied to clipboard")
-                }
-                className="w-9 h-9 rounded-lg bg-surface-container-low text-on-surface-variant hover:text-primary-dark flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+                onClick={async () => {
+                  const shareUrl =
+                    typeof window !== "undefined"
+                      ? `${window.location.origin}${publicProfileHref || "/profile"}`
+                      : "";
+                  try {
+                    if (
+                      typeof navigator !== "undefined" &&
+                      navigator.clipboard?.writeText
+                    ) {
+                      await navigator.clipboard.writeText(shareUrl);
+                      triggerToast("Profile link copied to clipboard");
+                    } else {
+                      triggerToast("Copy not supported in this browser");
+                    }
+                  } catch {
+                    triggerToast("Could not copy profile link");
+                  }
+                }}
+                className="w-12 h-12 rounded-full bg-surface-container-low text-on-surface-variant hover:text-primary-dark flex items-center justify-center transition-colors shrink-0 cursor-pointer"
                 aria-label="Share Profile"
               >
-                <MaterialIcon name="share" className="text-lg" />
+                <MaterialIcon name="share" className="text-xl" />
               </button>
             </div>
 
             {/* 3-Column Stats Row */}
             <div className="grid grid-cols-3 gap-3 w-full mt-4 pt-2 border-t border-surface-container-high/60">
-              <Link
-                href={`/creator/${usernameInput.replace(/^@/, "") || "almashood"}`}
-                className="bg-surface-container-low rounded-xl py-2 px-1 flex flex-col items-center justify-center hover:bg-surface-container transition-colors"
-              >
-                <span className="text-lg leading-6 text-primary-dark font-bold">
-                  {formatCompactCount(followersCount)}
-                </span>
-                <span className="text-[11px] leading-3.5 text-on-surface-variant mt-1">
-                  Followers
-                </span>
-              </Link>
-              <Link
-                href={`/creator/${usernameInput.replace(/^@/, "") || "almashood"}`}
-                className="bg-surface-container-low rounded-xl py-2 px-1 flex flex-col items-center justify-center hover:bg-surface-container transition-colors"
-              >
-                <span className="text-lg leading-6 text-primary-dark font-bold">
-                  {formatCompactCount(followingCount)}
-                </span>
-                <span className="text-[11px] leading-3.5 text-on-surface-variant mt-1">
-                  Following
-                </span>
-              </Link>
+              {publicProfileHref ? (
+                <Link
+                  href={publicProfileHref}
+                  className="bg-surface-container-low rounded-xl py-2 px-1 flex flex-col items-center justify-center hover:bg-surface-container transition-colors"
+                >
+                  <span className="text-lg leading-6 text-primary-dark font-bold">
+                    {formatCompactCount(followersCount)}
+                  </span>
+                  <span className="text-[11px] leading-3.5 text-on-surface-variant mt-1">
+                    Followers
+                  </span>
+                </Link>
+              ) : (
+                <div className="bg-surface-container-low rounded-xl py-2 px-1 flex flex-col items-center justify-center">
+                  <span className="text-lg leading-6 text-primary-dark font-bold">
+                    {formatCompactCount(followersCount)}
+                  </span>
+                  <span className="text-[11px] leading-3.5 text-on-surface-variant mt-1">
+                    Followers
+                  </span>
+                </div>
+              )}
+              {publicProfileHref ? (
+                <Link
+                  href={publicProfileHref}
+                  className="bg-surface-container-low rounded-xl py-2 px-1 flex flex-col items-center justify-center hover:bg-surface-container transition-colors"
+                >
+                  <span className="text-lg leading-6 text-primary-dark font-bold">
+                    {formatCompactCount(followingCount)}
+                  </span>
+                  <span className="text-[11px] leading-3.5 text-on-surface-variant mt-1">
+                    Following
+                  </span>
+                </Link>
+              ) : (
+                <div className="bg-surface-container-low rounded-xl py-2 px-1 flex flex-col items-center justify-center">
+                  <span className="text-lg leading-6 text-primary-dark font-bold">
+                    {formatCompactCount(followingCount)}
+                  </span>
+                  <span className="text-[11px] leading-3.5 text-on-surface-variant mt-1">
+                    Following
+                  </span>
+                </div>
+              )}
               <button
                 type="button"
                 onClick={() => setActiveTab("lectures")}
@@ -747,7 +829,7 @@ export function ProfileView() {
               <div className="flex items-center justify-between text-[13px] leading-4.5 text-on-surface-variant pt-0.5">
                 <span className="flex items-center gap-1 text-[11px] leading-3.5">
                   <MaterialIcon name="schedule" className="text-[13px]" />
-                  <span>Resets every Fajr prayer (05:12 AM)</span>
+                  <span>Resets daily at Fajr</span>
                 </span>
                 <span className="text-[11px] leading-3.5 text-primary-dark font-medium flex items-center gap-1">
                   <MaterialIcon name="spa" className="text-[13px]" />
@@ -839,7 +921,9 @@ export function ProfileView() {
                         ? "/submit"
                         : item.tab === "saved"
                           ? `/saved/watch?clip=${item.id}`
-                          : `/creator/${usernameInput.replace(/^@/, "") || "almashood"}/watch?clip=${item.id}`
+                          : cleanUsername
+                            ? `/creator/${cleanUsername}/watch?clip=${item.id}`
+                            : `/feed?clip=${item.id}`
                     }
                     key={`${item.tab}-${item.id}`}
                     className="bg-surface-container-lowest rounded-xl overflow-hidden shadow-2xs flex flex-col hover:opacity-95 transition-opacity"
@@ -944,12 +1028,14 @@ export function ProfileView() {
               <h3 className="text-lg leading-6 font-semibold text-on-surface">
                 Account &amp; Preferences
               </h3>
-              <Link
-                href={`/creator/${usernameInput.replace(/^@/, "") || "almashood"}`}
-                className="text-[11px] leading-3.5 text-primary-dark hover:underline"
-              >
-                View Public Creator Profile
-              </Link>
+              {publicProfileHref && (
+                <Link
+                  href={publicProfileHref}
+                  className="text-[11px] leading-3.5 text-primary-dark hover:underline"
+                >
+                  View Public Creator Profile
+                </Link>
+              )}
             </div>
 
             <div className="bg-surface-container-lowest rounded-xl p-2 shadow-2xs flex flex-col divide-y divide-surface-container-high/50">
@@ -983,32 +1069,77 @@ export function ProfileView() {
                 </button>
               </div>
 
-              {/* Notifications */}
-              <button
-                type="button"
-                onClick={() =>
-                  triggerToast("Gentle daily Fajr & Maghrib reminders active")
-                }
-                className="w-full flex items-center justify-between py-2 px-1 hover:bg-surface-container-low transition-colors rounded-lg cursor-pointer text-left"
-              >
+              {/* Notifications (persisted to backend + requests browser permission when enabled) */}
+              <div className="w-full flex items-center justify-between py-2 px-1">
                 <div className="flex items-center gap-2 min-w-0">
                   <div className="w-8 h-8 rounded-full bg-surface-container text-primary-dark flex items-center justify-center shrink-0">
                     <MaterialIcon name="notifications" className="text-lg" />
                   </div>
                   <div className="flex flex-col min-w-0">
                     <span className="text-xs leading-4 text-on-surface font-medium">
-                      Notifications
+                      Daily Reminders
                     </span>
-                    <span className="text-[13px] leading-4.5 text-on-surface-variant">
-                      Gentle daily reminders active
+                    <span className="text-[12px] leading-4 text-on-surface-variant">
+                      {notificationsEnabled
+                        ? "Fajr & Maghrib reminders enabled"
+                        : "Reminders paused"}
                     </span>
                   </div>
                 </div>
-                <MaterialIcon
-                  name="chevron_right"
-                  className="text-lg text-on-surface-variant"
-                />
-              </button>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={notificationsEnabled}
+                  aria-label="Toggle daily reflection reminders"
+                  disabled={updateProfileMutation.isPending}
+                  onClick={async () => {
+                    const prev = notificationsEnabled;
+                    const next = !prev;
+                    if (
+                      next &&
+                      typeof window !== "undefined" &&
+                      "Notification" in window &&
+                      Notification.permission === "default"
+                    ) {
+                      try {
+                        await Notification.requestPermission();
+                      } catch {
+                        // Persist server preference even if browser blocks prompt
+                      }
+                    }
+                    setNotificationsEnabled(next);
+                    updateProfileMutation.mutate(
+                      { notifications_enabled: next },
+                      {
+                        onSuccess: () => {
+                          triggerToast(
+                            next
+                              ? "Daily reminders enabled"
+                              : "Daily reminders paused"
+                          );
+                        },
+                        onError: () => {
+                          setNotificationsEnabled(prev);
+                          triggerToast(
+                            "Could not update notification preference"
+                          );
+                        },
+                      }
+                    );
+                  }}
+                  className={`w-10 h-6 rounded-full p-0.5 transition-colors duration-200 flex items-center cursor-pointer disabled:opacity-60 ${
+                    notificationsEnabled
+                      ? "bg-primary-dark"
+                      : "bg-surface-container-highest"
+                  }`}
+                >
+                  <span
+                    className={`w-5 h-5 rounded-full bg-surface-container-lowest shadow-2xs transition-transform duration-200 ${
+                      notificationsEnabled ? "translate-x-4" : "translate-x-0"
+                    }`}
+                  />
+                </button>
+              </div>
 
               {/* Log out (triggers confirmation modal) */}
               <button
@@ -1066,11 +1197,17 @@ export function ProfileView() {
 
             {/* Live Avatar Preview + Device Photo Upload */}
             <div className="flex items-center gap-4 p-3 rounded-xl bg-surface-container-low">
-              <img
-                src={pendingAvatarUrl}
-                alt="Avatar preview"
-                className="w-16 h-16 rounded-full object-cover shadow-sm shrink-0 border-2 border-primary-dark/20"
-              />
+              {pendingAvatarUrl ? (
+                <img
+                  src={pendingAvatarUrl}
+                  alt="Avatar preview"
+                  className="w-16 h-16 rounded-full object-cover shadow-sm shrink-0 border-2 border-primary-dark/20"
+                />
+              ) : (
+                <span className="w-16 h-16 rounded-full bg-primary-dark text-on-primary text-xl font-bold flex items-center justify-center shadow-sm shrink-0">
+                  {profileInitial}
+                </span>
+              )}
               <div className="flex flex-col gap-1.5 flex-1 min-w-0">
                 <span className="text-xs font-semibold text-on-surface">
                   Upload from your device
@@ -1085,47 +1222,28 @@ export function ProfileView() {
                   onChange={handleAvatarFileUpload}
                   className="hidden"
                 />
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="self-start px-3 py-1.5 rounded-full bg-primary-container text-on-primary text-xs font-semibold flex items-center gap-1 cursor-pointer hover:bg-primary-dark transition-colors"
-                >
-                  <MaterialIcon name="upload_file" className="text-sm" />
-                  <span>Choose Photo</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Curated Sanctuary Avatar Presets */}
-            <div className="flex flex-col gap-2">
-              <span className="text-xs font-semibold text-on-surface">
-                Or select a curated Barakah portrait
-              </span>
-              <div className="grid grid-cols-5 gap-2">
-                {CURATED_AVATAR_PRESETS.map((preset) => {
-                  const isSelected = pendingAvatarUrl === preset.url;
-                  return (
+                <div className="flex items-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="self-start px-3 py-1.5 rounded-full bg-primary-container text-on-primary text-xs font-semibold flex items-center gap-1 cursor-pointer hover:bg-primary-dark transition-colors"
+                  >
+                    <MaterialIcon name="photo_camera" className="text-sm" />
+                    <span>Choose Photo</span>
+                  </button>
+                  {pendingAvatarUrl && (
                     <button
-                      key={preset.label}
                       type="button"
-                      onClick={() => setPendingAvatarUrl(preset.url)}
-                      className={`relative rounded-xl p-1 flex flex-col items-center gap-1 transition-all cursor-pointer ${
-                        isSelected
-                          ? "bg-primary-fixed/40 ring-2 ring-primary-dark"
-                          : "bg-surface-container-low hover:bg-surface-container"
-                      }`}
+                      onClick={() => {
+                        setPendingAvatarFile(null);
+                        setPendingAvatarUrl("");
+                      }}
+                      className="self-start px-3 py-1.5 rounded-full bg-surface-container text-on-surface-variant hover:text-error text-xs font-medium cursor-pointer transition-colors"
                     >
-                      <img
-                        src={preset.url}
-                        alt={preset.label}
-                        className="w-11 h-11 rounded-full object-cover"
-                      />
-                      <span className="text-[9px] leading-3 text-on-surface-variant truncate w-full text-center">
-                        {preset.label.split(" ")[0]}
-                      </span>
+                      Remove
                     </button>
-                  );
-                })}
+                  )}
+                </div>
               </div>
             </div>
 
@@ -1219,7 +1337,7 @@ export function ProfileView() {
                   Reset Cycle: Fajr Prayer
                 </span>
                 <span className="text-[13px] leading-4.5 text-on-surface-variant">
-                  Your counter automatically refreshes at Fajr (05:12 AM)
+                  Your counter automatically refreshes daily at Fajr
                 </span>
               </div>
             </div>

@@ -153,24 +153,6 @@ export function LibraryWatchView({
     setActiveClipIndex(nextIdx);
   };
 
-  if (mode === "comments") {
-    const targetClip =
-      activeCommentsClip ?? visibleClips[activeClipIndex] ?? visibleClips[0];
-    return (
-      <div className="min-h-screen flex flex-col bg-surface text-on-surface">
-        <TopHeader title={contextTitle} />
-        <main className="flex-1 flex flex-col relative w-full max-w-120 mx-auto pt-16 pb-24 bg-surface">
-          <CommentsSheet
-            clipId={targetClip?.id}
-            clipTitle={targetClip?.title || targetClip?.caption}
-            onClose={() => setMode("watch")}
-          />
-        </main>
-        <BottomNav activeTab="library" />
-      </div>
-    );
-  }
-
   if (watchQuery.isPending) {
     return (
       <div className="relative w-full h-dvh bg-black text-white flex flex-col items-center justify-center overflow-hidden select-none">
@@ -223,6 +205,9 @@ export function LibraryWatchView({
     );
   }
 
+  const activeSheetClip =
+    activeCommentsClip ?? visibleClips[activeClipIndex] ?? visibleClips[0];
+
   return (
     <div className="relative w-full h-dvh bg-black text-white overflow-hidden select-none">
       {/* Toast Feedback */}
@@ -236,7 +221,9 @@ export function LibraryWatchView({
       <div
         ref={scrollerRef}
         onScroll={handleScroll}
-        className="w-full max-w-120 mx-auto h-dvh overflow-y-auto snap-y snap-mandatory flex flex-col bg-black no-scrollbar"
+        className={`w-full max-w-120 mx-auto h-dvh snap-y snap-mandatory flex flex-col bg-black no-scrollbar ${
+          mode === "comments" ? "overflow-y-hidden" : "overflow-y-auto"
+        }`}
       >
         {visibleClips.map((clip, idx) => (
           <SingleReelStage
@@ -246,6 +233,7 @@ export function LibraryWatchView({
             isActive={idx === activeClipIndex}
             shouldPreload={Math.abs(idx - activeClipIndex) <= 1}
             isMuted={isMuted}
+            isCommentsOpen={mode === "comments" && idx === activeClipIndex}
             onToggleMute={() => setIsMuted((prev) => !prev)}
             onOpenComments={(selectedClip) => {
               setActiveCommentsClip(selectedClip);
@@ -304,6 +292,17 @@ export function LibraryWatchView({
 
       {/* Bottom Navigation stays anchored on Library */}
       <BottomNav activeTab="library" variant="dark" />
+
+      {mode === "comments" && activeSheetClip && (
+        <CommentsSheet
+          clipId={activeSheetClip.id}
+          clipTitle={activeSheetClip.title || activeSheetClip.caption}
+          clipScholar={activeSheetClip.scholar}
+          isMuted={isMuted}
+          onToggleMute={() => setIsMuted((prev) => !prev)}
+          onClose={() => setMode("watch")}
+        />
+      )}
     </div>
   );
 }
