@@ -63,10 +63,11 @@ function connectWebSocket() {
   }
 
   try {
-    const wsBase = API_BASE_URL.replace(/^http/, "ws").replace(
-      /\/api\/v1\/?$/,
-      ""
-    );
+    const wsBase = API_BASE_URL.startsWith("http")
+      ? API_BASE_URL.replace(/^http/i, "ws").replace(/\/api\/v1\/?$/i, "")
+      : `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${
+          window.location.host
+        }`;
     const ws = new WebSocket(`${wsBase}/ws/interactions/`);
     sharedSocket = ws;
 

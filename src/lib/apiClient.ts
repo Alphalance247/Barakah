@@ -9,8 +9,30 @@
  */
 import axios, { AxiosError, type AxiosRequestConfig } from "axios";
 
-export const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000/api/v1";
+function normalizeBackendOrigin(rawUrl: string): string {
+  return rawUrl
+    .trim()
+    .replace(/\/+$/, "")
+    .replace(/\/api\/v1$/i, "");
+}
+
+function resolveApiBaseUrl(): string {
+  const raw = (process.env.NEXT_PUBLIC_API_URL ?? "").trim();
+  if (!raw) {
+    return "http://localhost:8000/api/v1";
+  }
+  if (raw === "/api/v1" || raw === "/api/v1/") {
+    return "/api/v1";
+  }
+  const origin = normalizeBackendOrigin(raw);
+  return `${origin}/api/v1`;
+}
+
+export const API_BASE_URL = resolveApiBaseUrl();
+
+export const BACKEND_ORIGIN = API_BASE_URL.startsWith("http")
+  ? normalizeBackendOrigin(API_BASE_URL)
+  : "";
 
 /**
  * NOTE: `barakah_http_token` is the backend's HttpOnly cookie.
