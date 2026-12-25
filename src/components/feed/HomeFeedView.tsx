@@ -1219,6 +1219,19 @@ function getServerOfflineSnapshot(): boolean {
   return false;
 }
 
+function getOrCreateGuestSessionSeed(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    const existing = window.sessionStorage.getItem("barakah_guest_feed_seed");
+    if (existing) return existing;
+    const fresh = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    window.sessionStorage.setItem("barakah_guest_feed_seed", fresh);
+    return fresh;
+  } catch {
+    return `${Date.now().toString(36)}`;
+  }
+}
+
 interface HomeFeedViewProps {
   initialMode?: "feed" | "comments" | "caught-up";
   focusClipId?: string;
@@ -1296,6 +1309,9 @@ export function HomeFeedView({
           focus_clip_id:
             pageParam === undefined && focusClipId ? focusClipId : undefined,
           refresh_seed: currentRefreshSeed,
+          session_seed: isUserAuthenticated()
+            ? undefined
+            : getOrCreateGuestSessionSeed(),
           tz: userTimeZone || undefined,
         },
       }),
@@ -1453,8 +1469,17 @@ export function HomeFeedView({
         is_caught_up?: boolean;
       }>("/feed/refresh", {
         method: "POST",
-        params: { tab: feedTab },
+        params: { tab: feedTab, tz: userTimeZone || undefined },
       });
+
+      if (res.is_caught_up) {
+        if (typeof res.watched_today === "number") {
+          setLiveWatchedToday(res.watched_today);
+        }
+        setMode("caught-up");
+        showToast("You've reached today's mindful watch limit");
+        return;
+      }
 
       const nextSeed = res.refresh_seed ?? Date.now();
       await queryClient.fetchInfiniteQuery<FiniteFeedApiResponse>({
@@ -1468,6 +1493,9 @@ export function HomeFeedView({
               cursor: typeof pageParam === "number" ? pageParam : undefined,
               limit: FEED_PAGE_SIZE,
               refresh_seed: nextSeed,
+              session_seed: isUserAuthenticated()
+                ? undefined
+                : getOrCreateGuestSessionSeed(),
               tz: userTimeZone || undefined,
             },
           }),
@@ -1620,7 +1648,7 @@ export function HomeFeedView({
     [markWatchedMutation]
   );
 
-  // Persist +10 quota extension onto backend `DailyWatchSession` and smoothly advance into newly unlocked slots
+  // Persist +10 quota extension onto backend `DailyWatchSession` and seamlessly append newly unlocked clips below
   const extendSessionMutation = useMutation({
     mutationFn: () =>
       apiRequest<{
@@ -1635,15 +1663,81 @@ export function HomeFeedView({
         params: { extra_clips: 10, tz: userTimeZone || undefined },
       }),
     onSuccess: async () => {
-      const wasEmptyCaughtUpScreen = visibleClips.length === 0;
+      const prevVisibleCount = visibleClips.length;
+      const activeQueryKey = [
+        "home-feed",
+        "explore",
+        focusClipId || "",
+        currentRefreshSeed ?? 0,
+      ];
+
+      // If user extended from the trailing "All Caught Up" slide inside the Explore scroller,
+      // append clips 31..40 directly below clip 30 so they continue scrolling DOWN seamlessly.
+      if (prevVisibleCount > 0 && feedTab === "explore") {
+        const lastLoadedSlot =
+          visibleClips[prevVisibleCount - 1]?.slot_index ?? prevVisibleCount - 1;
+        const nextCursor = lastLoadedSlot + 1;
+
+        try {
+          const appendedPage = await apiRequest<FiniteFeedApiResponse>("/feed", {
+            method: "GET",
+            params: {
+              tab: "explore",
+              cursor: nextCursor,
+              limit: FEED_PAGE_SIZE,
+              refresh_seed: currentRefreshSeed,
+              tz: userTimeZone || undefined,
+            },
+          });
+
+          if (appendedPage.clips.length > 0) {
+            queryClient.setQueryData<{
+              pages: FiniteFeedApiResponse[];
+              pageParams: (number | undefined)[];
+            }>(activeQueryKey, (old) => {
+              if (!old) return old;
+              const updatedPages = old.pages.map((p) => ({
+                ...p,
+                effective_limit: appendedPage.effective_limit,
+                extra_quota_granted: appendedPage.extra_quota_granted,
+                can_extend_today: appendedPage.can_extend_today,
+                total_deck_count: appendedPage.total_deck_count,
+                is_caught_up: false,
+              }));
+              return {
+                pages: [...updatedPages, appendedPage],
+                pageParams: [...old.pageParams, nextCursor],
+              };
+            });
+
+            savedScrollIndexByTab.explore = prevVisibleCount;
+            setActiveClipIndex(prevVisibleCount);
+            setMode("feed");
+            requestAnimationFrame(() => {
+              const container = scrollerRef.current;
+              if (container && container.clientHeight > 0) {
+                container.scrollTo({
+                  top: prevVisibleCount * container.clientHeight,
+                  behavior: "smooth",
+                });
+              }
+            });
+            queryClient.invalidateQueries({ queryKey: ["my-profile"] });
+            showToast("Unlocked 10 more beneficial clips — scroll down to continue");
+            return;
+          }
+        } catch {
+          // Fall through to full clean reload below if incremental append fails
+        }
+      }
+
+      // Standalone empty Caught-Up screen or Following tab: reload cleanly starting at the newly unlocked clips
       if (feedTab === "following") {
         setFeedTab("explore");
       }
-      if (wasEmptyCaughtUpScreen) {
-        savedScrollIndexByTab.explore = null;
-        setAlignedTabKey("");
-      }
-      await queryClient.invalidateQueries({ queryKey: ["home-feed"] });
+      savedScrollIndexByTab.explore = null;
+      setAlignedTabKey("");
+      queryClient.removeQueries({ queryKey: ["home-feed"] });
       await feedQuery.refetch();
       queryClient.invalidateQueries({ queryKey: ["my-profile"] });
       setMode("feed");
@@ -1821,7 +1915,7 @@ export function HomeFeedView({
     feedTab === "explore" ? (firstPage?.carried_watched_count ?? 0) : 0;
   const displayTotalQuota =
     feedTab === "explore"
-      ? (firstPage?.effective_limit || totalDeckCount)
+      ? (lastPage?.effective_limit || firstPage?.effective_limit || totalDeckCount)
       : totalDeckCount;
 
   return (
@@ -1983,7 +2077,11 @@ export function HomeFeedView({
                 totalWatchedToday > 0 ? totalWatchedToday : totalDeckCount
               }
               resetTimeLabel={resetTimeLabel}
-              canExtend={firstPage?.can_extend_today ?? false}
+              canExtend={
+                lastPage?.can_extend_today ??
+                firstPage?.can_extend_today ??
+                false
+              }
               onWatchMore={handleExtendDailyQuota}
             />
           </div>
