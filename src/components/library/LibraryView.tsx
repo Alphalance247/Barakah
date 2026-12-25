@@ -357,15 +357,6 @@ export function LibraryView({ initialTopic }: LibraryViewProps = {}) {
                       <span className="text-xs leading-4 text-on-surface font-medium truncate">
                         {clip.speaker}
                       </span>
-                      <span
-                        className="shrink-0 w-3.5 h-3.5 rounded-full bg-secondary-container flex items-center justify-center text-on-secondary-container overflow-hidden"
-                        title="Verified Scholar"
-                      >
-                        <MaterialIcon
-                          name="check"
-                          className="text-[9px] leading-none font-bold"
-                        />
-                      </span>
                     </Link>
                     <button
                       aria-label="Bookmark this clip"

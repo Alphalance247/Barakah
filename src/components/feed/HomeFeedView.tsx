@@ -21,6 +21,7 @@ import { TopHeader } from "@/components/layout/TopHeader";
 import { resolveCreatorSlug } from "@/components/profile";
 import { MAX_CLIP_DURATION_SECONDS } from "@/constants/barakah";
 import { MaterialIcon } from "@/components/common/MaterialIcon";
+import { ReportClipSheet } from "@/components/moderation";
 import { UserAvatarButton } from "@/components/common/UserAvatarButton";
 import {
   EmptyState,
@@ -109,14 +110,6 @@ function formatCompactCount(num: number): string {
   return String(num);
 }
 
-function formatTimeMMSS(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
-  const total = Math.floor(seconds);
-  const mins = Math.floor(total / 60);
-  const secs = total % 60;
-  return `${mins}:${String(secs).padStart(2, "0")}`;
-}
-
 /**
  * Instagram Reels-inspired dark shimmer + dual-ring spinner slide shown
  * during initial load or if a user fast-scrolls to the end of a 10-clip batch
@@ -195,6 +188,7 @@ export interface SingleReelStageProps {
   onChangeFeedTab?: (tab: "following" | "explore") => void;
   onToggleMute: () => void;
   onOpenComments: (clip: BackendFeedClip) => void;
+  onOpenReport?: (clip: BackendFeedClip) => void;
   onClipWatched?: (clipId: string, slotIndex?: number) => void;
   onClipEndedOrCapped: () => void;
   onShowToast: (msg: string) => void;
@@ -214,6 +208,7 @@ export function SingleReelStage({
   onChangeFeedTab,
   onToggleMute,
   onOpenComments,
+  onOpenReport,
   onClipWatched,
   onClipEndedOrCapped,
   onShowToast,
@@ -236,7 +231,6 @@ export function SingleReelStage({
   const [isPlaying, setIsPlaying] = useState(true);
   const [isVideoFrameReady, setIsVideoFrameReady] = useState(false);
   const [showPlayBadge, setShowPlayBadge] = useState(false);
-  const [currentTime, setCurrentTime] = useState(0);
   const [actualDuration, setActualDuration] = useState<number>(
     Math.min(
       clip.duration_seconds || MAX_CLIP_DURATION_SECONDS,
@@ -331,7 +325,6 @@ export function SingleReelStage({
         if (nowTime > maxWatchedSecondsRef.current) {
           maxWatchedSecondsRef.current = nowTime;
         }
-        setCurrentTime(nowTime);
 
         if (effDuration > 0) {
           const pct = Math.min(100, Math.max(0, (nowTime / effDuration) * 100));
@@ -357,7 +350,6 @@ export function SingleReelStage({
           // While user is reading or typing comments, seamlessly loop the current clip & audio
           if (isCommentsOpenRef.current) {
             vid.currentTime = 0;
-            setCurrentTime(0);
             setProgressPercent(0);
             vid.play().catch(() => {});
             rafRef.current = requestAnimationFrame(updateProgressLoop);
@@ -396,7 +388,6 @@ export function SingleReelStage({
           : actualDuration;
       if (vid.currentTime >= dur - 0.1) {
         vid.currentTime = 0;
-        setCurrentTime(0);
         setProgressPercent(0);
       }
       vid
@@ -419,7 +410,6 @@ export function SingleReelStage({
       vid.pause();
       vid.currentTime = 0;
       const frameId = requestAnimationFrame(() => {
-        setCurrentTime(0);
         setProgressPercent(0);
         setIsPlaying(false);
       });
@@ -448,20 +438,17 @@ export function SingleReelStage({
       }
       if (isCommentsOpenRef.current) {
         vid.currentTime = 0;
-        setCurrentTime(0);
         setProgressPercent(0);
         vid.play().catch(() => {});
         return;
       }
       hasEndedRef.current = true;
       setProgressPercent(100);
-      setCurrentTime(effDuration);
       vid.pause();
       setIsPlaying(false);
       return;
     }
 
-    setCurrentTime(vid.currentTime);
     if (effDuration > 0) {
       const pct = Math.min(
         100,
@@ -481,7 +468,6 @@ export function SingleReelStage({
       const vid = videoRef.current;
       if (vid) {
         vid.currentTime = 0;
-        setCurrentTime(0);
         setProgressPercent(0);
         vid.play().catch(() => {});
       }
@@ -489,7 +475,6 @@ export function SingleReelStage({
     }
     hasEndedRef.current = true;
     setProgressPercent(100);
-    setCurrentTime(actualDuration);
     setIsPlaying(false);
   };
 
@@ -504,7 +489,6 @@ export function SingleReelStage({
     );
     const targetTime = ratio * actualDuration;
     vid.currentTime = targetTime;
-    setCurrentTime(targetTime);
     setProgressPercent(ratio * 100);
     hasEndedRef.current = false;
   };
@@ -1036,6 +1020,28 @@ export function SingleReelStage({
             Share
           </span>
         </button>
+
+        {onOpenReport && !isOwnUpload && (
+          <button
+            type="button"
+            aria-label="Report clip"
+            onClick={() => {
+              if (!isUserAuthenticated()) {
+                onRequireLogin();
+                return;
+              }
+              onOpenReport(clip);
+            }}
+            className="min-w-12 min-h-12 flex flex-col items-center justify-center group focus:outline-none cursor-pointer"
+          >
+            <div className="w-12 h-12 rounded-full bg-black/35 backdrop-blur-md border border-white/10 flex items-center justify-center text-white/90 hover:text-white shadow-md active:scale-90 transition-all duration-200">
+              <MaterialIcon name="flag" className="text-2xl drop-shadow-md" />
+            </div>
+            <span className="text-xs leading-4 text-white/90 mt-1 drop-shadow-md font-medium">
+              Report
+            </span>
+          </button>
+        )}
       </aside>
 
       {/* Bottom Content Overlay */}
@@ -1150,13 +1156,6 @@ export function SingleReelStage({
           )}
         </div>
 
-        {clip.speaker_citation && (
-          <div className="flex items-center gap-1.5 text-[11.5px] leading-4 text-secondary-fixed/95 font-medium drop-shadow-xs">
-            <MaterialIcon name="record_voice_over" className="text-[13px]" />
-            <span className="truncate">Speaker: {clip.speaker_citation}</span>
-          </div>
-        )}
-
         {isCaptionExpanded ? (
           <div className="text-base leading-6 text-white/95 drop-shadow-md pr-2">
             <span>{clip.caption} </span>
@@ -1180,21 +1179,6 @@ export function SingleReelStage({
             </button>
           </div>
         )}
-
-        <div className="flex items-center justify-between gap-2 text-white/85 pt-0.5">
-          <div className="flex items-center gap-2 min-w-0">
-            <MaterialIcon
-              name="graphic_eq"
-              className="text-[15px] animate-pulse"
-            />
-            <span className="text-xs leading-4 tracking-wide truncate drop-shadow-xs">
-              Original Audio{clip.institute ? ` — ${clip.institute}` : ""}
-            </span>
-          </div>
-          <span className="text-[11px] leading-3.5 text-white/80 font-mono shrink-0 bg-black/40 px-2 py-0.5 rounded-full">
-            {formatTimeMMSS(currentTime)} / {formatTimeMMSS(actualDuration)}
-          </span>
-        </div>
       </div>
 
       {/* Accurate Scrubber Timeline Progress Bar */}
@@ -1255,6 +1239,8 @@ export function HomeFeedView({
     () => savedScrollIndexByTab.explore ?? 0
   );
   const [activeCommentsClip, setActiveCommentsClip] =
+    useState<BackendFeedClip | null>(null);
+  const [reportTargetClip, setReportTargetClip] =
     useState<BackendFeedClip | null>(null);
   const [guestWatchedSlots, setGuestWatchedSlots] = useState<number[]>([]);
   const [liveWatchedToday, setLiveWatchedToday] = useState<number | null>(null);
@@ -1947,6 +1933,9 @@ export function HomeFeedView({
                 setActiveCommentsClip(selectedClip);
                 setMode("comments");
               }}
+              onOpenReport={(selectedClip) => {
+                setReportTargetClip(selectedClip);
+              }}
               onClipWatched={handleClipWatched}
               onClipEndedOrCapped={() => {}}
               onShowToast={showToast}
@@ -2016,6 +2005,16 @@ export function HomeFeedView({
           isMuted={isMuted}
           onToggleMute={() => setIsMuted((prev) => !prev)}
           onClose={() => setMode("feed")}
+        />
+      )}
+
+      {/* Community Clip Report Bottom Sheet */}
+      {reportTargetClip && (
+        <ReportClipSheet
+          clipId={reportTargetClip.id}
+          clipTitle={reportTargetClip.title || reportTargetClip.caption}
+          onClose={() => setReportTargetClip(null)}
+          onReported={(msg) => showToast(msg)}
         />
       )}
     </div>

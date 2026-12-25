@@ -29,6 +29,7 @@ export interface AuthUser {
   email: string;
   country_code: string;
   role?: "USER" | "SCHOLAR" | "MODERATOR";
+  is_staff?: boolean;
   avatar_url?: string;
   bio?: string;
   badge_title?: string;

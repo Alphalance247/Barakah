@@ -742,11 +742,6 @@ export function PublicProfileView({ handle }: PublicProfileViewProps) {
                             <h3 className="text-xs text-on-surface font-semibold line-clamp-2 leading-snug">
                               {card.title}
                             </h3>
-                            {card.speaker_citation && (
-                              <span className="text-[11px] leading-3.5 text-on-surface-variant truncate">
-                                Speaker: {card.speaker_citation}
-                              </span>
-                            )}
                           </div>
                         </Link>
                       );

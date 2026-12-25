@@ -386,16 +386,6 @@ export function PopularThisWeekView() {
                         <span className="text-xs leading-4 font-medium text-on-surface-variant truncate">
                           {clip.speaker}
                         </span>
-                        <span
-                          className="w-4 h-4 rounded-full bg-secondary-fixed-dim text-on-secondary-fixed flex items-center justify-center shrink-0"
-                          title="Verified Scholar"
-                        >
-                          <MaterialIcon
-                            name="verified"
-                            filled
-                            className="text-[11px]"
-                          />
-                        </span>
                       </Link>
                       <span className="text-[11px] leading-3.5 font-medium text-outline">
                         {clip.views}

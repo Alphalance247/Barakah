@@ -4,8 +4,9 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { MaterialIcon } from "@/components/common/MaterialIcon";
+import { VerificationProgressView } from "@/components/moderation";
 import { MAX_CLIP_DURATION_SECONDS } from "@/constants/barakah";
-import { apiRequest, getCookieAuthUser } from "@/lib/apiClient";
+import { apiRequest } from "@/lib/apiClient";
 
 export interface UploadedMediaItem {
   id: string;
@@ -24,8 +25,8 @@ const MAX_UPLOAD_BYTES = 50 * 1024 * 1024; // 50 MB
 
 const INSPIRE_TAGS = ["#Tafsir", "#MorningAdhkar", "#Patience", "#Dua"];
 
-type UploadStep = "picker" | "details";
-type PostFormat = "REEL" | "POST" | "LECTURE URL";
+type UploadStep = "picker" | "details" | "checking";
+type PostFormat = "REEL" | "POST";
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024 * 1024) {
@@ -62,7 +63,6 @@ export function SubmitClipForm() {
   const [isPlaying, setIsPlaying] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [format, setFormat] = useState<PostFormat>("REEL");
-  const [lectureUrl, setLectureUrl] = useState("");
   const [pickerError, setPickerError] = useState<string | null>(null);
 
   // Step 2: Details & Verification state
@@ -73,8 +73,6 @@ export function SubmitClipForm() {
   ]);
   const [isAddingTopic, setIsAddingTopic] = useState(false);
   const [newTopicInput, setNewTopicInput] = useState("");
-  const [scholarName, setScholarName] = useState("");
-  const [isEditingScholar, setIsEditingScholar] = useState(false);
   const [quranReference, setQuranReference] = useState("");
   const [isEditingQuranRef, setIsEditingQuranRef] = useState(false);
   const [audioTrack, setAudioTrack] = useState("");
@@ -85,7 +83,8 @@ export function SubmitClipForm() {
   const [allowTadabbur, setAllowTadabbur] = useState(true);
   const [shareGlobalExplore, setShareGlobalExplore] = useState(true);
   const [aiAudioTranscription, setAiAudioTranscription] = useState(true);
-  const [isSubmitted, setIsSubmitted] = useState(false);
+  const [submittedClipId, setSubmittedClipId] = useState<string | null>(null);
+  const [uploadProgressNote, setUploadProgressNote] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
   const activeItem =
@@ -233,15 +232,11 @@ export function SubmitClipForm() {
   };
 
   const handleProceedToDetails = () => {
-    if (!activeItem && format !== "LECTURE URL") {
+    if (!activeItem) {
       setPickerError(
         "Please upload at least one photo or video from your gallery first."
       );
       galleryInputRef.current?.click();
-      return;
-    }
-    if (format === "LECTURE URL" && !lectureUrl.trim() && !activeItem) {
-      setPickerError("Please enter a lecture URL or upload a media file.");
       return;
     }
     setPickerError(null);
@@ -267,57 +262,60 @@ export function SubmitClipForm() {
 
   const submitClipMutation = useMutation({
     mutationFn: async () => {
-      let uploadedVideoUrl = "";
-      let uploadedPosterUrl = "";
-      let uploadedStorageKey = "";
+      const selectedItems =
+        isMultiSelect && multiSelectIds.length > 0
+          ? mediaItems.filter((item) => multiSelectIds.includes(item.id))
+          : activeItem
+            ? [activeItem]
+            : [];
 
-      if (activeItem?.file) {
+      const itemsWithFiles = selectedItems.filter((item) => Boolean(item.file));
+      if (itemsWithFiles.length === 0) {
+        throw new Error("Please select a photo or video to upload.");
+      }
+
+      // If multiple items are selected, ensure they are images (multi-image post)
+      const hasVideo = itemsWithFiles.some((i) => i.mediaType === "video");
+      const filesToUpload = hasVideo
+        ? [itemsWithFiles.find((i) => i.mediaType === "video")!]
+        : itemsWithFiles.slice(0, 10);
+
+      const uploadIds: string[] = [];
+      for (let i = 0; i < filesToUpload.length; i += 1) {
+        const current = filesToUpload[i];
+        setUploadProgressNote(
+          filesToUpload.length > 1
+            ? `Uploading file ${i + 1} of ${filesToUpload.length}...`
+            : "Uploading media securely..."
+        );
         const formData = new FormData();
-        formData.append("file", activeItem.file);
+        formData.append("file", current.file!);
         const uploaded = await apiRequest<{
-          url: string;
-          storage_key: string;
+          upload_id: string;
           media_type: "image" | "video";
         }>("/content/upload-media", {
           method: "POST",
           data: formData,
           timeout: 120000,
         });
-        uploadedStorageKey = uploaded.storage_key;
-        if (uploaded.media_type === "video") {
-          uploadedVideoUrl = uploaded.url;
-        } else {
-          uploadedPosterUrl = uploaded.url;
-        }
+        uploadIds.push(uploaded.upload_id);
       }
 
-      const currentUser = getCookieAuthUser();
-      return apiRequest("/content/submit", {
+      setUploadProgressNote("Starting safety and guideline checks...");
+      const resolvedFormat: PostFormat = hasVideo ? "REEL" : format;
+      return apiRequest<{
+        submission_id: string;
+        verification_status: string;
+        verification_step: string;
+        message: string;
+      }>("/content/submit", {
         method: "POST",
         data: {
-          format,
+          format: resolvedFormat,
           aspect_ratio: isSquareRatio ? "1:1" : "9:16",
           caption: caption.trim() || activeItem?.name || "Beneficial reminder",
-          duration_seconds: Math.min(
-            activeItem?.trimmedDurationSeconds ?? 60,
-            MAX_CLIP_DURATION_SECONDS
-          ),
-          trim_start_seconds: 0,
-          trim_end_seconds: Math.min(
-            activeItem?.trimmedDurationSeconds ?? MAX_CLIP_DURATION_SECONDS,
-            MAX_CLIP_DURATION_SECONDS
-          ),
-          was_auto_trimmed: Boolean(activeItem?.wasAutoTrimmed),
-          video_url: uploadedVideoUrl,
-          poster_url: uploadedPosterUrl,
-          storage_key: uploadedStorageKey,
-          lecture_url: lectureUrl.trim(),
+          upload_ids: uploadIds,
           topics,
-          scholar_name:
-            scholarName.trim() ||
-            currentUser?.full_name ||
-            currentUser?.username ||
-            "",
           quran_reference: quranReference.trim(),
           audio_track: audioTrack.trim(),
           location_name: locationName.trim(),
@@ -327,13 +325,16 @@ export function SubmitClipForm() {
         },
       });
     },
-    onSuccess: () => {
+    onSuccess: (res) => {
       setSubmitError(null);
-      setIsSubmitted(true);
+      setUploadProgressNote(null);
+      setSubmittedClipId(res.submission_id);
+      setStep("checking");
       queryClient.invalidateQueries({ queryKey: ["my-profile"] });
       queryClient.invalidateQueries({ queryKey: ["home-feed"] });
     },
     onError: (err) => {
+      setUploadProgressNote(null);
       setSubmitError(
         err instanceof Error
           ? err.message
@@ -341,6 +342,20 @@ export function SubmitClipForm() {
       );
     },
   });
+
+  const handleResetForNewUpload = () => {
+    mediaItems.forEach((item) => URL.revokeObjectURL(item.url));
+    setMediaItems([]);
+    setSelectedId(null);
+    setMultiSelectIds([]);
+    setCaption("");
+    setQuranReference("");
+    setAudioTrack("");
+    setLocationName("");
+    setSubmittedClipId(null);
+    setSubmitError(null);
+    setStep("picker");
+  };
 
   const handleShareSubmit = () => {
     if (submitClipMutation.isPending) return;
@@ -606,20 +621,6 @@ export function SubmitClipForm() {
               </div>
             )}
 
-            {/* Lecture URL input when LECTURE URL tab is selected */}
-            {format === "LECTURE URL" && (
-              <div className="mx-4 mt-3 bg-surface-container-lowest rounded-xl p-3 shadow-2xs flex items-center gap-2.5">
-                <MaterialIcon name="link" className="text-xl text-primary-dark" />
-                <input
-                  type="url"
-                  value={lectureUrl}
-                  onChange={(e) => setLectureUrl(e.target.value)}
-                  placeholder="Paste verified YouTube or lecture link..."
-                  className="w-full bg-transparent text-sm leading-5 text-on-surface placeholder:text-outline/60 focus:outline-none"
-                />
-              </div>
-            )}
-
             {/* Album & Media Selection Control Bar */}
             <section className="sticky top-16 z-30 bg-surface/95 backdrop-blur-md px-4 py-2.5 flex items-center justify-between shadow-[0_2px_10px_rgba(0,0,0,0.02)]">
               {/* Album / Device File Picker Trigger Button */}
@@ -759,7 +760,7 @@ export function SubmitClipForm() {
             {/* Format Selector Bottom Fixed Strip (Barakah post modality) */}
             <section className="mt-4 px-4">
               <div className="w-full bg-surface-container-low p-1.5 rounded-full flex items-center justify-between shadow-2xs">
-                {(["REEL", "POST", "LECTURE URL"] as PostFormat[]).map(
+                {(["REEL", "POST"] as PostFormat[]).map(
                   (tab) => {
                     const active = format === tab;
                     return (
@@ -789,6 +790,40 @@ export function SubmitClipForm() {
               </p>
             </section>
           </div>
+        </main>
+      </div>
+    );
+  }
+
+  // ============================================================================
+  // STEP 3: LIVE VERIFICATION PROGRESS (R-2 / R-3)
+  // ============================================================================
+  if (step === "checking" && submittedClipId) {
+    return (
+      <div className="bg-surface text-on-surface min-h-screen flex flex-col antialiased">
+        <header className="fixed top-0 inset-x-0 z-50 bg-surface/85 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.03)]">
+          <div className="h-16 px-4 max-w-120 mx-auto flex items-center justify-between">
+            <button
+              aria-label="Go to Profile"
+              onClick={() => router.push("/profile")}
+              className="w-12 h-12 flex items-center justify-center rounded-full text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer"
+              type="button"
+            >
+              <MaterialIcon name="close" className="text-2xl" />
+            </button>
+            <h1 className="text-lg leading-6 font-semibold text-on-surface tracking-tight truncate px-2">
+              Upload Verification
+            </h1>
+            <div className="w-12" />
+          </div>
+        </header>
+
+        <main className="flex-1 w-full max-w-120 mx-auto pt-20 pb-12 px-4">
+          <VerificationProgressView
+            submissionId={submittedClipId}
+            initialTitle={caption.trim() || activeItem?.name || "Your upload"}
+            onUploadAnother={handleResetForNewUpload}
+          />
         </main>
       </div>
     );
@@ -1042,47 +1077,7 @@ export function SubmitClipForm() {
                 <MaterialIcon name="chevron_right" className="text-outline group-hover:text-primary-dark transition-colors text-xl" />
               </div>
 
-              {/* Item 2: Tag Scholar or Speaker */}
-              <div
-                onClick={() => setIsEditingScholar(true)}
-                className="flex items-center justify-between px-4 py-3.5 hover:bg-surface-container-low/50 transition-colors cursor-pointer group"
-              >
-                <div className="flex items-center gap-4 min-w-0 flex-1">
-                  <div className="w-8 h-8 rounded-full bg-surface-container flex items-center justify-center text-primary-dark shrink-0">
-                    <MaterialIcon name="account_circle" className="text-xl" />
-                  </div>
-                  <div className="flex flex-col min-w-0 flex-1">
-                    <span className="text-xs leading-4 font-medium text-on-surface truncate">
-                      Tag Scholar or Speaker
-                    </span>
-                    {isEditingScholar ? (
-                      <input
-                        type="text"
-                        value={scholarName}
-                        onChange={(e) => setScholarName(e.target.value)}
-                        onBlur={() => setIsEditingScholar(false)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") setIsEditingScholar(false);
-                        }}
-                        className="mt-0.5 bg-surface-container px-2 py-0.5 rounded-xs text-[13px] leading-4.5 text-on-surface focus:outline-none"
-                        autoFocus
-                      />
-                    ) : (
-                      <div className="flex items-center gap-1.5 mt-0.5">
-                        <span className="text-[13px] leading-4.5 text-on-surface font-medium truncate">
-                          {scholarName}
-                        </span>
-                        <MaterialIcon name="stars" className="text-[15px] text-secondary shrink-0"
-                          style={{ fontVariationSettings: "'FILL' 1" }}
-                         />
-                      </div>
-                    )}
-                  </div>
-                </div>
-                <MaterialIcon name="chevron_right" className="text-outline group-hover:text-primary-dark transition-colors text-xl" />
-              </div>
-
-              {/* Item 3: Attach Quran Reference */}
+              {/* Item 2: Attach Quran Reference */}
               <div
                 onClick={() => setIsEditingQuranRef(true)}
                 className="flex items-center justify-between px-4 py-3.5 hover:bg-surface-container-low/50 transition-colors cursor-pointer group"
@@ -1335,44 +1330,17 @@ export function SubmitClipForm() {
                 />
                 <span>
                   {submitClipMutation.isPending
-                    ? "Uploading & Submitting..."
+                    ? uploadProgressNote || "Uploading & Submitting..."
                     : "Share to Barakah"}
                 </span>
               </button>
               <div className="flex items-center justify-center gap-1.5 text-center text-outline">
                 <MaterialIcon name="lock" className="text-sm" />
                 <span className="text-[11px] leading-3.5 font-medium">
-                  Protected by Barakah Sacred Content Trust Protocol
+                  Checked privately before publishing on Barakah
                 </span>
               </div>
             </div>
-
-            {/* Gentle Confirmation Banner after clicking Share */}
-            {isSubmitted && (
-              <div className="bg-tertiary-fixed text-on-tertiary-fixed rounded-xl p-4 flex items-center justify-between gap-3 shadow-2xs">
-                <div className="flex items-center gap-2.5">
-                  <MaterialIcon name="check_circle" className="text-[22px]"
-                    style={{ fontVariationSettings: "'FILL' 1" }}
-                   />
-                  <div className="flex flex-col">
-                    <span className="text-sm leading-5 font-semibold">
-                      JazakAllahu Khayran!
-                    </span>
-                    <span className="text-[13px] leading-4.5">
-                      Your reflection is undergoing Automated Sacred
-                      Verification (~2 mins).
-                    </span>
-                  </div>
-                </div>
-                <button
-                  onClick={() => router.push("/feed")}
-                  className="px-3 py-1.5 rounded-full bg-primary-dark text-on-primary text-xs leading-4 font-semibold shrink-0 cursor-pointer"
-                  type="button"
-                >
-                  Done
-                </button>
-              </div>
-            )}
           </div>
         </div>
       </main>

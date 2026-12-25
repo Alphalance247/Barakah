@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTheme } from "@/hooks/useTheme";
 import { BottomNav } from "@/components/layout/BottomNav";
 import { MaterialIcon } from "@/components/common/MaterialIcon";
+import { VerificationProgressView } from "@/components/moderation";
 import {
   CardSkeletonGrid,
   EmptyState,
@@ -34,6 +35,8 @@ export interface ProfileMediaCard {
   views_or_submitted_label: string;
   topic_or_status_tag: string;
   is_draft_tag?: boolean;
+  verification_status?: string;
+  rejection_code?: string;
 }
 
 export interface UserProfileResponse {
@@ -42,6 +45,8 @@ export interface UserProfileResponse {
   full_name: string;
   email: string;
   country_code: string;
+  role?: "USER" | "SCHOLAR" | "MODERATOR";
+  is_staff?: boolean;
   avatar_url: string;
   bio: string;
   specialty: string;
@@ -94,6 +99,8 @@ export function ProfileView() {
   const [showLogoutConfirmModal, setShowLogoutConfirmModal] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [isEditingProfile, setIsEditingProfile] = useState(false);
+  const [selectedSubmission, setSelectedSubmission] =
+    useState<ProfileMediaCard | null>(null);
 
   const cookieUser = getCookieAuthUser();
 
@@ -114,7 +121,7 @@ export function ProfileView() {
     cookieUser?.institution || "Barakah Sanctuary"
   );
   const [badgeTitle, setBadgeTitle] = useState(
-    cookieUser?.badge_title || "Verified Creator • Tadabbur"
+    cookieUser?.badge_title || ""
   );
   const [avatarUrl, setAvatarUrl] = useState(
     sanitizeAvatarUrl(cookieUser?.avatar_url)
@@ -914,110 +921,144 @@ export function ProfileView() {
               />
             ) : (
               <div className="grid grid-cols-2 gap-2 mt-1">
-                {displayedItems.map((item) => (
-                  <Link
-                    href={
-                      item.is_pending_card
-                        ? "/submit"
-                        : item.tab === "saved"
+                {displayedItems.map((item) => {
+                  const isSubmissionCard = item.tab === "submissions";
+                  const cardBody = (
+                    <>
+                      {item.is_pending_card || isSubmissionCard ? (
+                        <div className="relative w-full h-32 bg-surface-container-highest flex items-center justify-center">
+                          <div className="text-center p-2">
+                            <MaterialIcon
+                              name={
+                                item.verification_status === "REJECTED" ||
+                                item.verification_status === "REMOVED"
+                                  ? "warning"
+                                  : item.verification_status === "AUTO_REJECTED"
+                                    ? "pending_actions"
+                                    : item.verification_status === "APPROVED"
+                                      ? "check_circle"
+                                      : "schedule"
+                              }
+                              className={`text-[28px] ${
+                                item.verification_status === "REJECTED" ||
+                                item.verification_status === "REMOVED"
+                                  ? "text-error"
+                                  : "text-on-secondary-fixed-variant"
+                              }`}
+                            />
+                            <p className="text-[11px] leading-3.5 text-on-secondary-fixed-variant mt-1 font-semibold">
+                              {item.topic_or_status_tag || "Checking"}
+                            </p>
+                          </div>
+                          <span className="absolute bottom-2 right-2 px-1 py-0.5 rounded-xs bg-secondary-fixed text-on-secondary-fixed-variant text-[10px] font-medium">
+                            {item.duration_or_queue_label}
+                          </span>
+                        </div>
+                      ) : (
+                        <div className="relative w-full h-32 bg-black">
+                          {item.video_url ? (
+                            <video
+                              src={resolveCdnMediaUrl(item.video_url)}
+                              preload="metadata"
+                              muted
+                              playsInline
+                              onMouseEnter={(e) => {
+                                e.currentTarget.play().catch(() => {});
+                              }}
+                              onMouseLeave={(e) => {
+                                e.currentTarget.pause();
+                                e.currentTarget.currentTime = 0;
+                              }}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <img
+                              alt={item.alt ?? item.title}
+                              className="w-full h-full object-cover"
+                              src={item.image_url}
+                            />
+                          )}
+                          <div className="absolute inset-0 bg-linear-to-t from-black/60 via-transparent to-transparent" />
+                          {item.top_badge_variant === "verified" ? (
+                            <span className="absolute top-2 left-2 px-1 py-0.5 rounded-xs bg-surface/90 backdrop-blur-xs text-primary-dark text-[10px] font-semibold flex items-center gap-0.5">
+                              <MaterialIcon
+                                name="verified"
+                                className="text-[10px]"
+                              />
+                              {item.top_badge_label}
+                            </span>
+                          ) : (
+                            <span className="absolute top-2 left-2 px-1 py-0.5 rounded-xs bg-secondary-container/90 text-on-secondary-container text-[10px] font-semibold">
+                              {item.top_badge_label}
+                            </span>
+                          )}
+                          <span className="absolute bottom-2 right-2 px-1 py-0.5 rounded-xs bg-black/70 text-white text-[10px]">
+                            {item.duration_or_queue_label}
+                          </span>
+                        </div>
+                      )}
+
+                      <div className="p-2 flex flex-col justify-between flex-1 text-left">
+                        <p className="text-xs leading-4 text-on-surface font-semibold line-clamp-2">
+                          {item.title}
+                        </p>
+                        <div className="flex items-center justify-between mt-1 text-on-surface-variant text-[11px]">
+                          {item.is_pending_card || isSubmissionCard ? (
+                            <span className="text-on-secondary-container font-medium">
+                              {item.views_or_submitted_label}
+                            </span>
+                          ) : (
+                            <span className="flex items-center gap-0.5">
+                              <MaterialIcon
+                                name="visibility"
+                                className="text-[13px]"
+                              />
+                              <span>{item.views_or_submitted_label}</span>
+                            </span>
+                          )}
+                          <span
+                            className={
+                              item.is_draft_tag
+                                ? "px-1.5 py-0.5 rounded-xs bg-secondary-fixed/50 text-on-secondary-fixed-variant font-medium"
+                                : "px-1.5 py-0.5 rounded-xs bg-surface-container-low text-primary-dark font-medium"
+                            }
+                          >
+                            {item.topic_or_status_tag}
+                          </span>
+                        </div>
+                      </div>
+                    </>
+                  );
+
+                  if (isSubmissionCard) {
+                    return (
+                      <button
+                        type="button"
+                        key={`${item.tab}-${item.id}`}
+                        onClick={() => setSelectedSubmission(item)}
+                        className="bg-surface-container-lowest rounded-xl overflow-hidden shadow-2xs flex flex-col hover:opacity-95 transition-opacity cursor-pointer"
+                      >
+                        {cardBody}
+                      </button>
+                    );
+                  }
+
+                  return (
+                    <Link
+                      href={
+                        item.tab === "saved"
                           ? `/saved/watch?clip=${item.id}`
                           : cleanUsername
                             ? `/creator/${cleanUsername}/watch?clip=${item.id}`
                             : `/feed?clip=${item.id}`
-                    }
-                    key={`${item.tab}-${item.id}`}
-                    className="bg-surface-container-lowest rounded-xl overflow-hidden shadow-2xs flex flex-col hover:opacity-95 transition-opacity"
-                  >
-                    {item.is_pending_card ? (
-                      <div className="relative w-full h-32 bg-surface-container-highest flex items-center justify-center">
-                        <div className="text-center p-2">
-                          <MaterialIcon
-                            name="schedule"
-                            className="text-[28px] text-on-secondary-fixed-variant"
-                          />
-                          <p className="text-[11px] leading-3.5 text-on-secondary-fixed-variant mt-1 font-semibold">
-                            Pending Review
-                          </p>
-                        </div>
-                        <span className="absolute bottom-2 right-2 px-1 py-0.5 rounded-xs bg-secondary-fixed text-on-secondary-fixed-variant text-[10px] font-medium">
-                          {item.duration_or_queue_label}
-                        </span>
-                      </div>
-                    ) : (
-                      <div className="relative w-full h-32 bg-black">
-                        {item.video_url ? (
-                          <video
-                            src={resolveCdnMediaUrl(item.video_url)}
-                            preload="metadata"
-                            muted
-                            playsInline
-                            onMouseEnter={(e) => {
-                              e.currentTarget.play().catch(() => {});
-                            }}
-                            onMouseLeave={(e) => {
-                              e.currentTarget.pause();
-                              e.currentTarget.currentTime = 0;
-                            }}
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <img
-                            alt={item.alt ?? item.title}
-                            className="w-full h-full object-cover"
-                            src={item.image_url}
-                          />
-                        )}
-                        <div className="absolute inset-0 bg-linear-to-t from-black/60 via-transparent to-transparent" />
-                        {item.top_badge_variant === "verified" ? (
-                          <span className="absolute top-2 left-2 px-1 py-0.5 rounded-xs bg-surface/90 backdrop-blur-xs text-primary-dark text-[10px] font-semibold flex items-center gap-0.5">
-                            <MaterialIcon
-                              name="verified"
-                              className="text-[10px]"
-                            />
-                            {item.top_badge_label}
-                          </span>
-                        ) : (
-                          <span className="absolute top-2 left-2 px-1 py-0.5 rounded-xs bg-secondary-container/90 text-on-secondary-container text-[10px] font-semibold">
-                            {item.top_badge_label}
-                          </span>
-                        )}
-                        <span className="absolute bottom-2 right-2 px-1 py-0.5 rounded-xs bg-black/70 text-white text-[10px]">
-                          {item.duration_or_queue_label}
-                        </span>
-                      </div>
-                    )}
-
-                    <div className="p-2 flex flex-col justify-between flex-1">
-                      <p className="text-xs leading-4 text-on-surface font-semibold line-clamp-2">
-                        {item.title}
-                      </p>
-                      <div className="flex items-center justify-between mt-1 text-on-surface-variant text-[11px]">
-                        {item.is_pending_card ? (
-                          <span className="text-on-secondary-container font-medium">
-                            {item.views_or_submitted_label}
-                          </span>
-                        ) : (
-                          <span className="flex items-center gap-0.5">
-                            <MaterialIcon
-                              name="visibility"
-                              className="text-[13px]"
-                            />
-                            <span>{item.views_or_submitted_label}</span>
-                          </span>
-                        )}
-                        <span
-                          className={
-                            item.is_draft_tag
-                              ? "px-1.5 py-0.5 rounded-xs bg-secondary-fixed/50 text-on-secondary-fixed-variant font-medium"
-                              : "px-1.5 py-0.5 rounded-xs bg-surface-container-low text-primary-dark font-medium"
-                          }
-                        >
-                          {item.topic_or_status_tag}
-                        </span>
-                      </div>
-                    </div>
-                  </Link>
-                ))}
+                      }
+                      key={`${item.tab}-${item.id}`}
+                      className="bg-surface-container-lowest rounded-xl overflow-hidden shadow-2xs flex flex-col hover:opacity-95 transition-opacity"
+                    >
+                      {cardBody}
+                    </Link>
+                  );
+                })}
               </div>
             )}
           </section>
@@ -1141,25 +1182,97 @@ export function ProfileView() {
                 </button>
               </div>
 
+              {/* Staff / Moderator Review Queue Link */}
+              {(profileQuery.data?.is_staff ||
+                profileQuery.data?.role === "MODERATOR" ||
+                cookieUser?.is_staff ||
+                cookieUser?.role === "MODERATOR") && (
+                <Link
+                  href="/admin/review"
+                  className="w-full min-h-12 flex items-center justify-between py-2.5 px-1 hover:bg-surface-container-low transition-colors rounded-lg text-left"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-full bg-primary-fixed/45 text-primary-dark flex items-center justify-center shrink-0">
+                      <MaterialIcon name="verified_user" className="text-lg" />
+                    </div>
+                    <div className="flex flex-col min-w-0">
+                      <span className="text-base leading-6 text-on-surface font-semibold">
+                        Moderation Review Queue
+                      </span>
+                      <span className="text-xs leading-4 text-on-surface-variant">
+                        Review pending uploads, reports, and appeals
+                      </span>
+                    </div>
+                  </div>
+                  <MaterialIcon
+                    name="chevron_right"
+                    className="text-xl text-on-surface-variant shrink-0"
+                  />
+                </Link>
+              )}
+
+              {/* Community Guidelines */}
+              <Link
+                href="/guidelines"
+                className="w-full min-h-12 flex items-center justify-between py-2.5 px-1 hover:bg-surface-container-low transition-colors rounded-lg text-left"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-full bg-surface-container text-primary-dark flex items-center justify-center shrink-0">
+                    <MaterialIcon name="menu_book" className="text-lg" />
+                  </div>
+                  <span className="text-base leading-6 text-on-surface font-medium">
+                    Community Guidelines
+                  </span>
+                </div>
+                <MaterialIcon
+                  name="chevron_right"
+                  className="text-xl text-on-surface-variant shrink-0"
+                />
+              </Link>
+
               {/* Log out (triggers confirmation modal) */}
               <button
                 type="button"
                 onClick={() => setShowLogoutConfirmModal(true)}
-                className="w-full flex items-center justify-between py-2 px-1 hover:bg-surface-container-low transition-colors rounded-lg cursor-pointer text-left"
+                className="w-full min-h-12 flex items-center justify-between py-2.5 px-1 hover:bg-surface-container-low transition-colors rounded-lg cursor-pointer text-left"
               >
-                <div className="flex items-center gap-2 min-w-0">
-                  <div className="w-8 h-8 rounded-full bg-error-container/60 text-error flex items-center justify-center shrink-0">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-full bg-error-container/60 text-error flex items-center justify-center shrink-0">
                     <MaterialIcon name="logout" className="text-lg" />
                   </div>
-                  <span className="text-xs leading-4 text-error font-semibold">
+                  <span className="text-base leading-6 text-error font-semibold">
                     Log out
                   </span>
                 </div>
                 <MaterialIcon
                   name="chevron_right"
-                  className="text-lg text-on-surface-variant"
+                  className="text-xl text-on-surface-variant"
                 />
               </button>
+
+              {/* Delete Account (dedicated permanent removal flow) */}
+              <Link
+                href="/profile/delete-account"
+                className="w-full min-h-12 flex items-center justify-between py-2.5 px-1 hover:bg-error-container/25 transition-colors rounded-lg text-left"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-full bg-error-container/40 text-error flex items-center justify-center shrink-0">
+                    <MaterialIcon name="delete_forever" className="text-lg" />
+                  </div>
+                  <div className="flex flex-col min-w-0">
+                    <span className="text-base leading-6 text-error font-semibold">
+                      Delete Account
+                    </span>
+                    <span className="text-xs leading-4 text-on-surface-variant">
+                      Permanently remove your account and data
+                    </span>
+                  </div>
+                </div>
+                <MaterialIcon
+                  name="chevron_right"
+                  className="text-xl text-on-surface-variant shrink-0"
+                />
+              </Link>
             </div>
           </section>
         </div>
@@ -1167,6 +1280,24 @@ export function ProfileView() {
 
       {/* Bottom Navigation */}
       <BottomNav activeTab="profile" />
+
+      {/* Live Submission Status / Rejection Feedback Modal (R-2 / R-3) */}
+      {selectedSubmission && (
+        <div
+          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Submission status"
+        >
+          <div className="w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-surface p-3 sm:p-4">
+            <VerificationProgressView
+              submissionId={selectedSubmission.id}
+              initialTitle={selectedSubmission.title}
+              onClose={() => setSelectedSubmission(null)}
+            />
+          </div>
+        </div>
+      )}
 
       {/* Avatar Picker & Photo Upload Bottom Sheet Modal */}
       {showAvatarModal && (

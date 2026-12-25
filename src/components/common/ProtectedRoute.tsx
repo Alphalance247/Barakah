@@ -146,13 +146,15 @@ export function ProtectedRoute({
 
   const isPermitted = isAuthed || (allowGuest && isGuest);
 
-  if (
-    isAuthed &&
-    requiredRole &&
-    user?.role &&
-    user.role !== requiredRole &&
-    user.role !== "MODERATOR"
-  ) {
+  const hasRequiredRole = !requiredRole
+    ? true
+    : Boolean(
+        user?.is_staff ||
+          user?.role === "MODERATOR" ||
+          user?.role === requiredRole
+      );
+
+  if (isAuthed && requiredRole && !hasRequiredRole) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-surface text-on-surface px-4">
         <div className="w-full max-w-sm rounded-2xl bg-surface-container-lowest p-6 shadow-xs border border-surface-container-high text-center flex flex-col items-center gap-3">

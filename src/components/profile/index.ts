@@ -6,3 +6,4 @@ export {
   type PublicCreatorApiResponse,
 } from "./PublicProfileView";
 export { CreatorWatchView } from "./CreatorWatchView";
+export { DeleteAccountView } from "./DeleteAccountView";

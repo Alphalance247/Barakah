@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -9,8 +9,11 @@ import { ErrorState } from "@/components/common/UIStates";
 import {
   apiRequest,
   ApiClientError,
+  clearAuthSession,
+  isUserAuthenticated,
   saveAuthSession,
   type AuthResponse,
+  type AuthUser,
 } from "@/lib/apiClient";
 import {
   fetchCountriesList,
@@ -71,6 +74,60 @@ function validatePassword(password: string, isSignup: boolean): string | null {
 
 export function AuthForm({ initialMode = "signup" }: AuthFormProps) {
   const router = useRouter();
+  const [isCheckingSession, setIsCheckingSession] = useState(true);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    async function redirectIfAlreadySignedIn() {
+      try {
+        const res = await apiRequest<{
+          authenticated: boolean;
+          user: AuthUser | null;
+        }>("/auth/session", { method: "GET", timeout: 5000 });
+
+        if (!isMounted) return;
+
+        if (res.authenticated && res.user) {
+          saveAuthSession(null, res.user);
+          if (res.user.is_email_verified === false) {
+            router.replace(
+              `/verify-email?email=${encodeURIComponent(res.user.email)}`
+            );
+            return;
+          }
+          if (!res.user.onboarding_completed) {
+            router.replace("/onboarding");
+            return;
+          }
+          const rawNext =
+            typeof window !== "undefined"
+              ? new URLSearchParams(window.location.search).get("next")
+              : null;
+          const safeNext = sanitizeNextPath(rawNext);
+          router.replace(safeNext || "/feed");
+          return;
+        }
+
+        if (isUserAuthenticated()) {
+          clearAuthSession();
+        }
+      } catch {
+        // Offline / server unreachable: allow the auth form to render
+      }
+
+      if (isMounted) {
+        setIsCheckingSession(false);
+      }
+    }
+
+    redirectIfAlreadySignedIn();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [router]);
+
   const [isSignup, setIsSignup] = useState(() => {
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
@@ -210,6 +267,16 @@ export function AuthForm({ initialMode = "signup" }: AuthFormProps) {
 
   const bannerErrorMsg =
     authMutation.error instanceof Error ? authMutation.error.message : null;
+
+  if (isCheckingSession) {
+    return (
+      <main className="flex-1 flex flex-col items-center justify-center w-full min-h-screen bg-surface text-on-surface px-5">
+        <p className="text-base leading-6 font-medium text-on-surface-variant">
+          Checking your session...
+        </p>
+      </main>
+    );
+  }
 
   return (
     <main className="flex-1 flex flex-col relative w-full min-h-screen bg-surface text-on-surface">

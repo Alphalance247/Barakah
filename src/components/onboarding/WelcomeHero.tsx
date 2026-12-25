@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -10,10 +11,89 @@ import {
   MdOutlineMail,
   MdArrowForward,
 } from "react-icons/md";
-import { enableGuestSession } from "@/lib/apiClient";
+import {
+  apiRequest,
+  clearAuthSession,
+  enableGuestSession,
+  isUserAuthenticated,
+  saveAuthSession,
+  type AuthUser,
+} from "@/lib/apiClient";
 
 export function WelcomeHero() {
   const router = useRouter();
+  const [isCheckingSession, setIsCheckingSession] = useState(true);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    async function redirectIfAuthenticated() {
+      try {
+        const res = await apiRequest<{
+          authenticated: boolean;
+          user: AuthUser | null;
+        }>("/auth/session", { method: "GET", timeout: 5000 });
+
+        if (!isMounted) return;
+
+        if (res.authenticated && res.user) {
+          saveAuthSession(null, res.user);
+          if (res.user.is_email_verified === false) {
+            router.replace(
+              `/verify-email?email=${encodeURIComponent(res.user.email)}`
+            );
+            return;
+          }
+          if (!res.user.onboarding_completed) {
+            router.replace("/onboarding");
+            return;
+          }
+          router.replace("/feed");
+          return;
+        }
+
+        // Session expired or logged out — clear any stale client-side user metadata cookie
+        if (isUserAuthenticated()) {
+          clearAuthSession();
+        }
+      } catch {
+        // Backend unreachable or offline: fall through to show the welcome screen
+      }
+
+      if (isMounted) {
+        setIsCheckingSession(false);
+      }
+    }
+
+    redirectIfAuthenticated();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [router]);
+
+  if (isCheckingSession) {
+    return (
+      <main className="flex-1 flex flex-col items-center justify-center w-full min-h-screen bg-surface text-on-surface px-5">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-20 h-20 rounded-full bg-surface-container-lowest shadow-md flex items-center justify-center p-3">
+            <Image
+              alt="Barakah App Logo"
+              src="/images/barakah-logo.png"
+              width={64}
+              height={64}
+              className="w-full h-full object-contain"
+              priority
+            />
+          </div>
+          <p className="text-base leading-6 font-medium text-on-surface-variant">
+            Opening your sanctuary...
+          </p>
+        </div>
+      </main>
+    );
+  }
+
   return (
     <main className="flex-1 flex flex-col relative w-full min-h-screen bg-surface text-on-surface selection:bg-primary-fixed selection:text-on-primary-fixed">
       <div className="flex flex-col w-full max-w-107.5 mx-auto relative overflow-hidden px-5 pb-10">
