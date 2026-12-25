@@ -8,8 +8,11 @@
  */
 import { API_BASE_URL } from "./apiClient";
 
+const DEFAULT_PROD_CDN_URL = "https://d3qryaehitae4n.cloudfront.net";
+
 export const CDN_BASE_URL = (
-  process.env.NEXT_PUBLIC_CDN_URL ?? ""
+  process.env.NEXT_PUBLIC_CDN_URL ||
+  (process.env.NODE_ENV === "production" ? DEFAULT_PROD_CDN_URL : "")
 ).replace(/\/+$/, "");
 
 export function resolveCdnMediaUrl(pathOrUrl: string): string {

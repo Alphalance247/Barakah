@@ -2,12 +2,17 @@
  * Barakah Frontend -> Django Backend Axios Client & Cookie-Only Auth Session Manager.
  *
  * Route & Payload Architecture:
- * - In the browser, requests use `/api/v1/...` (proxied cleanly via `next.config.ts` to Django `http://127.0.0.1:8000/api/v1/...`),
- *   so every request appears clearly in Chrome DevTools Network tab under Fetch/XHR as `/api/v1/auth/signup`,
- *   `/api/v1/auth/login`, etc., with a human-readable JSON Payload and JSON Response Preview.
- * - Tokens and session data are stored strictly inside First-Party Cookies (never `localStorage`).
+ * - Calls the Django backend directly:
+ *   - Local dev (`NODE_ENV !== "production"`): defaults to `http://localhost:8000/api/v1`
+ *   - Production (`NODE_ENV === "production"`): defaults to Railway production backend
+ *   - Can always be overridden via `NEXT_PUBLIC_API_URL`.
+ * - Tokens and session data are stored strictly inside First-Party/HttpOnly Cookies (never `localStorage`).
  */
 import axios, { AxiosError, type AxiosRequestConfig } from "axios";
+
+const DEFAULT_DEV_BACKEND_ORIGIN = "http://localhost:8000";
+const DEFAULT_PROD_BACKEND_ORIGIN =
+  "https://barakah-backend-production-dd0fbcfa.up.railway.app";
 
 function normalizeBackendOrigin(rawUrl: string): string {
   return rawUrl
@@ -18,21 +23,19 @@ function normalizeBackendOrigin(rawUrl: string): string {
 
 function resolveApiBaseUrl(): string {
   const raw = (process.env.NEXT_PUBLIC_API_URL ?? "").trim();
-  if (!raw) {
-    return "http://localhost:8000/api/v1";
+  if (raw && raw.startsWith("http")) {
+    return `${normalizeBackendOrigin(raw)}/api/v1`;
   }
-  if (raw === "/api/v1" || raw === "/api/v1/") {
-    return "/api/v1";
-  }
-  const origin = normalizeBackendOrigin(raw);
-  return `${origin}/api/v1`;
+  const defaultOrigin =
+    process.env.NODE_ENV === "production"
+      ? DEFAULT_PROD_BACKEND_ORIGIN
+      : DEFAULT_DEV_BACKEND_ORIGIN;
+  return `${defaultOrigin}/api/v1`;
 }
 
 export const API_BASE_URL = resolveApiBaseUrl();
 
-export const BACKEND_ORIGIN = API_BASE_URL.startsWith("http")
-  ? normalizeBackendOrigin(API_BASE_URL)
-  : "";
+export const BACKEND_ORIGIN = normalizeBackendOrigin(API_BASE_URL);
 
 /**
  * NOTE: `barakah_http_token` is the backend's HttpOnly cookie.
