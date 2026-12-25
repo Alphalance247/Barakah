@@ -3,20 +3,57 @@ Database-backed API endpoints for 2-Step Content Upload (/api/v1/content/)
 and Topic Library Discovery, Filtering & Sorting (/api/v1/library/).
 """
 import re
+import uuid
+from django.conf import settings
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.core.files.storage import default_storage
+from django.db import IntegrityError, transaction
 from django.db.models import F, Q, QuerySet
-from ninja import Router
+from django.http import HttpRequest
+from django.utils import timezone
+from ninja import File, Router, UploadedFile
 from apps.accounts.api import StructuredAPIError
-from apps.accounts.auth import get_optional_user
-from apps.accounts.models import User
-from apps.interactions.models import SavedClip
-from .models import Clip
+from apps.accounts.auth import get_optional_user, require_authenticated_user
+from apps.accounts.models import CreatorFollow, User
+from apps.common.cdn import resolve_cdn_poster_url, resolve_cdn_video_url
+from apps.common.ratelimit import rate_limit
+from apps.common.validators import (
+    MAX_UPLOAD_FILE_BYTES,
+    clean_avatar_url,
+    parse_uuid_or_none,
+    validate_uploaded_media,
+)
+from apps.feed.api import slugify_scholar_name
+from apps.feed.schemas import FeedClipSchema
+from apps.interactions.models import ClipLike, ClipReshare, Collection, SavedClip
+from apps.moderation.feedback import (
+    build_progress_steps,
+    build_rejection_feedback,
+    estimate_remaining_seconds,
+)
+from apps.moderation.models import Appeal, ReviewTask
+from apps.moderation.schemas import (
+    AppealInput,
+    SubmissionStatusResponseSchema,
+    SubmissionSummaryItemSchema,
+)
+from apps.moderation.services import (
+    get_media_preview_url,
+    save_to_quarantine,
+    send_to_review,
+)
+from apps.moderation.tasks import enqueue_verification
+from apps.moderation.trust import count_uploads_last_24h, get_daily_upload_limit
+from .models import Clip, ClipMediaAsset, ClipUploadAttachment, UploadedMedia
 from .schemas import (
     SubmitClipInput,
     SubmitClipOutput,
     LibraryResponseSchema,
     LibraryPopularClipSchema,
     LibraryExploreClipSchema,
-    AdhkarAudioDrawerSchema,
+    PopularThisWeekClipSchema,
+    PopularThisWeekResponseSchema,
+    LibraryWatchResponseSchema,
 )
 
 content_router = Router()
@@ -39,20 +76,7 @@ def _format_compact_views(views: int) -> str:
 
 
 def _slugify_speaker(name: str) -> str:
-    normalized = name.lower()
-    if "omar farooq" in normalized:
-        return "dr-omar-farooq"
-    if "omar sulaiman" in normalized or "omar suleiman" in normalized:
-        return "sh-omar-sulaiman"
-    if "bilal" in normalized:
-        return "ustadh-bilal-ismail"
-    if "haifaa" in normalized:
-        return "dr-haifaa-younis"
-    if "menk" in normalized:
-        return "mufti-menk"
-    if "nouman" in normalized:
-        return "ustadh-nouman-ali-khan"
-    return re.sub(r"[^a-z0-9]+", "-", normalized).strip("-") or "dr-omar-farooq"
+    return slugify_scholar_name(name)
 
 
 def _apply_library_filters_and_sort(
@@ -77,8 +101,8 @@ def _apply_library_filters_and_sort(
     clean_filter = filter_key.strip().lower()
     if clean_filter and clean_filter != "all":
         if clean_filter == "clips":
-            # Short Clips filter: Vertical Reels <= 90s
-            qs = qs.filter(format=Clip.FormatChoices.REEL, duration_seconds__lte=90)
+            # Short Clips filter: Vertical Reels <= 120s (2 minutes)
+            qs = qs.filter(format=Clip.FormatChoices.REEL, duration_seconds__lte=120)
         elif clean_filter == "under_60s":
             # Quick < 1 min short clips
             qs = qs.filter(duration_seconds__lte=60)
@@ -101,73 +125,411 @@ def _apply_library_filters_and_sort(
     return qs
 
 
-@content_router.post("/submit", response=SubmitClipOutput)
-def submit_clip_for_verification(request, payload: SubmitClipInput):
+@content_router.post("/upload-media")
+@rate_limit("content_upload_media", limit=20, window_seconds=60)
+def upload_clip_media(request: HttpRequest, file: UploadedFile = File(...)):
     """
-    Receives the 2-step upload submission (Media Picker + Islamic Context & References),
-    stores it in the database, and places it into the Automated Sacred Verification queue.
+    Protected Multipart Endpoint:
+    - Requires a verified email and enforces trust-level daily upload quotas (§6.6).
+    - Validates real binary contents (Pillow decode / MP4-MOV-WebM magic bytes) and 50 MB limit.
+    - Stores strictly in PRIVATE quarantine storage (never public CloudFront until approved, fixes G1).
+    - Creates an `UploadedMedia` record owned by the caller and returns `upload_id` (fixes G3).
     """
-    user = (
-        get_optional_user(request)
-        or User.objects.filter(username="tariq.hashimi").first()
+    user = require_authenticated_user(request)
+    if not user.is_email_verified:
+        raise StructuredAPIError(
+            status_code=403,
+            code="EMAIL_NOT_VERIFIED",
+            message="Please verify your email address before uploading content.",
+        )
+
+    daily_limit = get_daily_upload_limit(user)
+    if user.trust_level == User.TrustLevel.SUSPENDED or daily_limit <= 0:
+        raise StructuredAPIError(
+            status_code=403,
+            code="UPLOADS_SUSPENDED",
+            message="Uploading is currently paused for your account due to active community guideline strikes.",
+        )
+    if count_uploads_last_24h(user) >= daily_limit:
+        raise StructuredAPIError(
+            status_code=429,
+            code="DAILY_UPLOAD_LIMIT_REACHED",
+            message=f"You've reached your daily upload limit ({daily_limit} files per 24 hours). Please try again tomorrow.",
+        )
+
+    try:
+        media_kind, canonical_ext = validate_uploaded_media(
+            file,
+            allowed_kinds=("image", "video"),
+            max_bytes=MAX_UPLOAD_FILE_BYTES,
+        )
+    except DjangoValidationError as exc:
+        msg = exc.messages[0] if getattr(exc, "messages", None) else str(exc)
+        raise StructuredAPIError(
+            status_code=400,
+            code="INVALID_MEDIA_UPLOAD",
+            message=msg,
+            field_errors={"file": msg},
+        ) from exc
+
+    saved_key = save_to_quarantine(user.id, file, canonical_ext)
+    mime = getattr(file, "content_type", "") or (
+        "video/mp4" if media_kind == "video" else "image/jpeg"
     )
-    first_topic = (payload.topics[0] if payload.topics else "quran").lower()
+    upload = UploadedMedia.objects.create(
+        owner=user,
+        storage_key=saved_key,
+        media_type=media_kind,
+        mime=mime[:100],
+        size_bytes=int(getattr(file, "size", 0) or 0),
+        status=UploadedMedia.Status.UPLOADED,
+    )
+
+    return {
+        "status": "uploaded",
+        "upload_id": str(upload.id),
+        "media_type": media_kind,
+        "size_bytes": upload.size_bytes,
+        "preview_url": get_media_preview_url(
+            upload, viewer_user_id=str(user.id), request=request
+        ),
+    }
+
+
+@content_router.post("/submit", response=SubmitClipOutput)
+@rate_limit("content_submit", limit=15, window_seconds=60)
+def submit_clip_for_verification(request: HttpRequest, payload: SubmitClipInput):
+    """
+    Protected Endpoint: Attaches caller-owned quarantined `upload_ids` to a new `Clip`
+    with `verification_status=PROCESSING`, queues automated verification, and returns a truthful message.
+    """
+    user = require_authenticated_user(request)
+    if not user.is_email_verified:
+        raise StructuredAPIError(
+            status_code=403,
+            code="EMAIL_NOT_VERIFIED",
+            message="Please verify your email address before submitting content.",
+        )
+    if user.trust_level == User.TrustLevel.SUSPENDED:
+        raise StructuredAPIError(
+            status_code=403,
+            code="UPLOADS_SUSPENDED",
+            message="Uploading is currently paused for your account.",
+        )
+
+    clean_caption = payload.caption.strip()
+    if not clean_caption:
+        raise StructuredAPIError(
+            status_code=400,
+            code="CAPTION_REQUIRED",
+            message="Please add a short caption or reflection before submitting.",
+            field_errors={"caption": "Caption cannot be empty."},
+        )
+
+    clean_topics = [t.strip() for t in (payload.topics or []) if t.strip()]
+    if not clean_topics:
+        raise StructuredAPIError(
+            status_code=400,
+            code="TOPICS_REQUIRED",
+            message="Please select at least one topic for your upload.",
+            field_errors={"topics": "Choose at least one topic."},
+        )
+
+    parsed_ids: list[uuid.UUID] = []
+    for raw_id in payload.upload_ids:
+        uid = parse_uuid_or_none(raw_id)
+        if uid is None:
+            raise StructuredAPIError(
+                status_code=400,
+                code="INVALID_UPLOAD_ID",
+                message="One of the uploaded files is invalid. Please upload your media again.",
+            )
+        if uid not in parsed_ids:
+            parsed_ids.append(uid)
+
+    first_topic = clean_topics[0].lower()
     filter_key = "quran"
     for candidate in ("prayer", "duas", "akhlaq", "seerah", "tazkiyah", "quran"):
         if candidate in first_topic:
             filter_key = candidate
             break
 
-    clip = Clip.objects.create(
-        creator=user,
-        format=Clip.FormatChoices.LECTURE_URL
-        if payload.format == "LECTURE URL"
-        else (
-            Clip.FormatChoices.POST
-            if payload.format == "POST"
-            else Clip.FormatChoices.REEL
-        ),
-        aspect_ratio=payload.aspect_ratio,
-        title=payload.caption[:75],
-        caption=payload.caption,
-        duration_seconds=min(payload.duration_seconds, 90),
-        lecture_source_url=payload.lecture_url,
-        filter_key=filter_key,
-        category_label=payload.topics[0] if payload.topics else "Tadabbur",
-        topic_tags=payload.topics,
-        scholar_name=payload.scholar_name,
-        quran_reference=payload.quran_reference,
-        audio_track=payload.audio_track,
-        location_name=payload.location_name,
-        allow_tadabbur=payload.allow_tadabbur,
-        share_global_explore=payload.share_global_explore,
-        ai_audio_transcription=payload.ai_audio_transcription,
-        verification_status=Clip.VerificationStatus.PENDING,
-    )
+    with transaction.atomic():
+        owned_uploads = list(
+            UploadedMedia.objects.select_for_update().filter(
+                id__in=parsed_ids,
+                owner=user,
+                status=UploadedMedia.Status.UPLOADED,
+            )
+        )
+        upload_by_id = {u.id: u for u in owned_uploads}
+        if len(upload_by_id) != len(parsed_ids):
+            raise StructuredAPIError(
+                status_code=400,
+                code="UPLOAD_NOT_OWNED_OR_USED",
+                message="Your uploaded media could not be attached. Please re-upload your file and try again.",
+            )
+
+        ordered_uploads = [upload_by_id[uid] for uid in parsed_ids]
+        has_video = any(u.media_type == UploadedMedia.MediaType.VIDEO for u in ordered_uploads)
+        resolved_format = (
+            Clip.FormatChoices.REEL
+            if (payload.format == "REEL" or has_video)
+            else Clip.FormatChoices.POST
+        )
+        if resolved_format == Clip.FormatChoices.REEL and len(ordered_uploads) > 1:
+            ordered_uploads = [
+                next(u for u in ordered_uploads if u.media_type == UploadedMedia.MediaType.VIDEO)
+            ]
+
+        clip = Clip.objects.create(
+            creator=user,
+            format=resolved_format,
+            aspect_ratio=payload.aspect_ratio,
+            title=clean_caption[:75],
+            caption=clean_caption,
+            # Duration will be measured & set by server S1 probe (fixes G2)
+            duration_seconds=1,
+            filter_key=filter_key,
+            category_label=clean_topics[0],
+            topic_tags=clean_topics,
+            scholar_name="",
+            quran_reference=payload.quran_reference.strip(),
+            audio_track=payload.audio_track.strip(),
+            location_name=payload.location_name.strip(),
+            allow_tadabbur=payload.allow_tadabbur,
+            share_global_explore=payload.share_global_explore,
+            ai_audio_transcription=payload.ai_audio_transcription,
+            verification_status=Clip.VerificationStatus.PROCESSING,
+            verification_step="file_check",
+            step_started_at=timezone.now(),
+        )
+
+        for idx, upload in enumerate(ordered_uploads):
+            ClipUploadAttachment.objects.create(clip=clip, media=upload, order_index=idx)
+            upload.status = UploadedMedia.Status.ATTACHED
+            upload.save(update_fields=["status", "updated_at"])
+
+        transaction.on_commit(lambda: enqueue_verification(str(clip.id)))
 
     return SubmitClipOutput(
         submission_id=str(clip.id),
         verification_status=clip.verification_status,
-        estimated_verification_time="~2 mins",
-        message="JazakAllahu Khayran! Your reflection is undergoing Automated Sacred Verification.",
+        verification_step=clip.verification_step,
+        message="Thanks! We're checking your upload. This usually takes a few minutes.",
     )
+
+
+SUBMISSION_STATUS_LABELS: dict[str, str] = {
+    Clip.VerificationStatus.PROCESSING: "Checking",
+    Clip.VerificationStatus.PENDING: "Under review",
+    Clip.VerificationStatus.NEEDS_REVIEW: "Under review",
+    Clip.VerificationStatus.AUTO_REJECTED: "Possible problem: being checked",
+    Clip.VerificationStatus.APPROVED: "Live",
+    Clip.VerificationStatus.REJECTED: "Not approved",
+    Clip.VerificationStatus.HIDDEN_PENDING_REVIEW: "Under review",
+    Clip.VerificationStatus.REMOVED: "Removed",
+    Clip.VerificationStatus.DRAFT: "Needs attention",
+}
+
+
+@content_router.get("/submissions", response=list[SubmissionSummaryItemSchema])
+@rate_limit("content_submissions_list", limit=90, window_seconds=60)
+def list_my_submissions(request: HttpRequest):
+    """Protected Endpoint: Returns the logged-in user's uploads with live verification status chips."""
+    user = require_authenticated_user(request)
+    clips = list(
+        Clip.objects.filter(creator=user)
+        .prefetch_related("upload_attachments__media")
+        .order_by("-created_at")[:50]
+    )
+    items: list[SubmissionSummaryItemSchema] = []
+    for c in clips:
+        thumb = resolve_cdn_poster_url(c.resolved_poster_url)
+        if not thumb:
+            first_att = c.upload_attachments.order_by("order_index").first()
+            if first_att:
+                thumb = get_media_preview_url(
+                    first_att.media, viewer_user_id=str(user.id), request=request
+                )
+        items.append(
+            SubmissionSummaryItemSchema(
+                id=str(c.id),
+                title=c.title or c.caption[:60],
+                format=c.format,
+                status=c.verification_status,
+                status_label=SUBMISSION_STATUS_LABELS.get(
+                    c.verification_status, c.verification_status.title()
+                ),
+                step=c.verification_step or "",
+                thumbnail_url=thumb,
+                rejection_code=c.rejection_code or "",
+                rejection_final=bool(c.rejection_final),
+                created_at_iso=c.created_at.isoformat(),
+            )
+        )
+    return items
+
+
+@content_router.get("/submissions/{clip_id}", response=SubmissionStatusResponseSchema)
+@rate_limit("content_submission_status", limit=180, window_seconds=60)
+def get_my_submission_status(request: HttpRequest, clip_id: str):
+    """
+    Protected Owner-Only Endpoint (R-2 & R-3):
+    Returns live server-driven verification steps, time estimate, and (when flagged/rejected)
+    the structured rejection feedback card. Never leaks AI scores or internal notes.
+    """
+    user = require_authenticated_user(request)
+    clip_uuid = parse_uuid_or_none(clip_id)
+    if clip_uuid is None:
+        raise StructuredAPIError(status_code=404, code="SUBMISSION_NOT_FOUND", message="Submission not found.")
+
+    clip = (
+        Clip.objects.filter(id=clip_uuid, creator=user)
+        .prefetch_related("upload_attachments__media")
+        .first()
+    )
+    if not clip:
+        raise StructuredAPIError(status_code=404, code="SUBMISSION_NOT_FOUND", message="Submission not found.")
+
+    attachments = list(clip.upload_attachments.order_by("order_index"))
+    is_image_post = clip.format == Clip.FormatChoices.POST or (
+        bool(attachments) and attachments[0].media.media_type == UploadedMedia.MediaType.IMAGE
+    )
+    media_urls = [
+        get_media_preview_url(att.media, viewer_user_id=str(user.id), request=request)
+        for att in attachments
+    ]
+    thumbnail_url = resolve_cdn_poster_url(clip.resolved_poster_url) or (
+        media_urls[0] if media_urls else ""
+    )
+    preview_for_rejection = media_urls[0] if media_urls else resolve_cdn_video_url(
+        clip.resolved_video_url, request=request
+    )
+
+    steps = build_progress_steps(
+        is_image_post=is_image_post,
+        current_step=clip.verification_step or "file_check",
+        status=clip.verification_status,
+    )
+    eta = estimate_remaining_seconds(
+        clip.verification_step or "file_check", clip.verification_status
+    )
+    rejection = build_rejection_feedback(clip, preview_url=preview_for_rejection)
+
+    return SubmissionStatusResponseSchema(
+        id=str(clip.id),
+        title=clip.title or clip.caption[:60],
+        caption=clip.caption,
+        format=clip.format,
+        status=clip.verification_status,
+        step=clip.verification_step or "",
+        steps=steps,
+        step_started_at=clip.step_started_at.isoformat() if clip.step_started_at else None,
+        eta_seconds=eta,
+        is_image_post=is_image_post,
+        media_count=len(attachments),
+        thumbnail_url=thumbnail_url,
+        media_urls=media_urls,
+        public_url=f"/feed?clip={clip.id}" if clip.verification_status == Clip.VerificationStatus.APPROVED else "",
+        rejection=rejection,
+        created_at_iso=clip.created_at.isoformat(),
+    )
+
+
+@content_router.post("/submissions/{clip_id}/appeal")
+@rate_limit("content_submission_appeal", limit=10, window_seconds=300)
+def submit_clip_appeal(request: HttpRequest, clip_id: str, payload: AppealInput):
+    """
+    Protected Endpoint (§6.9): Requests a one-time second review by a different human reviewer
+    for any final rejection (excluding DUPLICATE_REJECTED and TECHNICAL).
+    """
+    user = require_authenticated_user(request)
+    clip_uuid = parse_uuid_or_none(clip_id)
+    if clip_uuid is None:
+        raise StructuredAPIError(status_code=404, code="SUBMISSION_NOT_FOUND", message="Submission not found.")
+
+    clip = Clip.objects.filter(id=clip_uuid, creator=user).first()
+    if not clip:
+        raise StructuredAPIError(status_code=404, code="SUBMISSION_NOT_FOUND", message="Submission not found.")
+
+    if not clip.rejection_final or clip.verification_status not in (
+        Clip.VerificationStatus.REJECTED,
+        Clip.VerificationStatus.REMOVED,
+    ):
+        raise StructuredAPIError(
+            status_code=400,
+            code="APPEAL_NOT_ELIGIBLE",
+            message="Only final decisions can be appealed.",
+        )
+
+    if (clip.rejection_code or "").upper() in ("DUPLICATE_REJECTED", "TECHNICAL"):
+        raise StructuredAPIError(
+            status_code=400,
+            code="APPEAL_NOT_ELIGIBLE",
+            message="This rejection reason is not eligible for a second review.",
+        )
+
+    if Appeal.objects.filter(clip=clip).exists():
+        raise StructuredAPIError(
+            status_code=409,
+            code="ALREADY_APPEALED",
+            message="You have already requested a second review for this submission.",
+        )
+
+    last_done_task = (
+        ReviewTask.objects.filter(clip=clip, status=ReviewTask.Status.DONE)
+        .select_related("claimed_by")
+        .order_by("-done_at")
+        .first()
+    )
+    excluded = last_done_task.claimed_by if last_done_task else None
+
+    with transaction.atomic():
+        appeal = Appeal.objects.create(
+            clip=clip,
+            user=user,
+            message=payload.message.strip()[:300],
+            status=Appeal.Status.OPEN,
+        )
+        send_to_review(
+            clip,
+            kind=ReviewTask.Kind.APPEAL,
+            priority=60,
+            reviewer_note=f"Uploader appeal: {appeal.message}" if appeal.message else "Uploader requested second review.",
+            excluded_reviewer=excluded,
+        )
+
+    return {
+        "status": "appealed",
+        "appeal_id": str(appeal.id),
+        "message": "Your request for a second review has been received. A different reviewer will look at it within 24 hours.",
+    }
 
 
 @library_router.get("", response=LibraryResponseSchema)
 @library_router.get("/", response=LibraryResponseSchema)
+@rate_limit("library_read", limit=120, window_seconds=60)
 def list_library_content(
     request,
     q: str = "",
     topic: str = "all",
     sort_by: str = "recent",
+    limit: int = 30,
+    offset: int = 0,
 ):
     """
-    Returns curated 'Popular this week' clips, 3-column 'Explore Clips' short reels grid,
-    and Morning Adhkar audio from the database with real-time search, topic filtering, and sort orders.
+    Returns curated 'Popular this week' clips and paginated 'Explore Clips' short reels grid
+    from the database with real-time search, topic filtering, and sort orders.
     """
+    safe_limit = max(1, min(int(limit), 60))
+    safe_offset = max(0, int(offset))
     user = get_optional_user(request)
     saved_clip_ids: set[str] = set()
     if user:
+        from apps.feed.ranking import record_user_search_signal
+
+        record_user_search_signal(user, query=q, topic_filter=topic)
         saved_clip_ids = {
             str(cid)
             for cid in SavedClip.objects.filter(user=user).values_list(
@@ -177,23 +539,27 @@ def list_library_content(
 
     base_approved = Clip.objects.filter(
         verification_status=Clip.VerificationStatus.APPROVED
-    )
+    ).select_related("creator")
 
-    # 1. Popular This Week query
-    popular_qs = _apply_library_filters_and_sort(
+    # 1. Popular This Week query (bounded)
+    popular_base = _apply_library_filters_and_sort(
         base_approved.filter(is_popular_this_week=True),
         q=q,
         filter_key=topic,
         sort_by=sort_by if sort_by != "recent" else "popular",
     )
+    total_popular_count = popular_base.count()
+    popular_qs = popular_base[:20]
 
-    # 2. Explore Short Clips query
-    explore_qs = _apply_library_filters_and_sort(
+    # 2. Explore Short Clips query (paginated)
+    explore_base = _apply_library_filters_and_sort(
         base_approved,
         q=q,
         filter_key=topic,
         sort_by=sort_by,
     )
+    total_explore_count = explore_base.count()
+    explore_qs = explore_base[safe_offset : safe_offset + safe_limit]
 
     popular_items = [
         LibraryPopularClipSchema(
@@ -201,15 +567,20 @@ def list_library_content(
             filter_key=c.filter_key,
             category=c.category_label or "Spiritual Growth",
             title=c.title or c.caption[:60],
-            speaker=c.scholar_name,
-            speaker_slug=_slugify_speaker(c.scholar_name),
+            speaker=(c.creator.full_name or c.creator.username)
+            if c.creator
+            else c.scholar_name,
+            speaker_slug=c.creator.username
+            if c.creator
+            else _slugify_speaker(c.scholar_name),
+            speaker_citation="",
             duration=_format_duration_mmss(c.duration_seconds),
             duration_seconds=c.duration_seconds,
             views=_format_compact_views(c.views_count),
             views_count=c.views_count,
             saves_count=c.saves_count,
-            image_url=c.poster_url,
-            video_url=c.video_url or "/videos/feed1.mp4",
+            image_url=resolve_cdn_poster_url(c.resolved_poster_url),
+            video_url=resolve_cdn_video_url(c.resolved_video_url, request=request),
             is_saved=str(c.id) in saved_clip_ids,
             created_at_iso=c.created_at.isoformat(),
         )
@@ -222,16 +593,21 @@ def list_library_content(
             filter_key=c.filter_key,
             category=c.category_label or "Tadabbur",
             title=c.title or c.caption[:60],
-            speaker=c.scholar_name,
-            speaker_slug=_slugify_speaker(c.scholar_name),
+            speaker=(c.creator.full_name or c.creator.username)
+            if c.creator
+            else c.scholar_name,
+            speaker_slug=c.creator.username
+            if c.creator
+            else _slugify_speaker(c.scholar_name),
+            speaker_citation="",
             duration=_format_duration_mmss(c.duration_seconds),
             duration_seconds=c.duration_seconds,
             views=_format_compact_views(c.views_count),
             views_count=c.views_count,
             saves_count=c.saves_count,
-            alt=f"{c.title} by {c.scholar_name}",
-            image_url=c.poster_url,
-            video_url=c.video_url or "/videos/feed1.mp4",
+            alt=f"{c.title} uploaded by {c.creator.full_name if c.creator else c.scholar_name}",
+            image_url=resolve_cdn_poster_url(c.resolved_poster_url),
+            video_url=resolve_cdn_video_url(c.resolved_video_url, request=request),
             is_saved=str(c.id) in saved_clip_ids,
             created_at_iso=c.created_at.isoformat(),
         )
@@ -242,35 +618,34 @@ def list_library_content(
         query=q,
         active_filter=topic,
         sort_by=sort_by,
-        total_popular_count=len(popular_items),
-        total_explore_count=len(explore_items),
+        total_popular_count=total_popular_count,
+        total_explore_count=total_explore_count,
         curated_and_verified=True,
         popular_clips=popular_items,
         explore_clips=explore_items,
-        adhkar_audio_drawer=AdhkarAudioDrawerSchema(
-            title="Morning Remembrance (Adhkar)",
-            reciter="Mishary Alafasy",
-            duration="8 mins",
-            audio_url="/videos/feed1.mp4",
-        ),
     )
 
 
 @library_router.post("/clips/{clip_id}/bookmark")
+@rate_limit("library_bookmark", limit=40, window_seconds=60)
 def toggle_library_clip_bookmark(request, clip_id: str):
     """
-    Toggles saving/bookmarking a clip in the Library for the authenticated user.
-    Guests receive a 401 AUTH_REQUIRED structured error so the frontend redirects to Log In.
+    Protected Endpoint: Toggles saving/bookmarking an APPROVED clip atomically.
+    Safe against concurrent double taps and keeps `saves_count` and collection counts exact.
     """
-    user = get_optional_user(request)
-    if not user:
+    user = require_authenticated_user(request)
+    clip_uuid = parse_uuid_or_none(clip_id)
+    if clip_uuid is None:
         raise StructuredAPIError(
-            status_code=401,
-            code="AUTH_REQUIRED",
-            message="Please log in to bookmark clips to your Saved collections.",
+            status_code=404,
+            code="CLIP_NOT_FOUND",
+            message="Could not find the requested clip.",
         )
 
-    clip = Clip.objects.filter(id=clip_id).first()
+    clip = Clip.objects.filter(
+        id=clip_uuid,
+        verification_status=Clip.VerificationStatus.APPROVED,
+    ).first()
     if not clip:
         raise StructuredAPIError(
             status_code=404,
@@ -278,22 +653,375 @@ def toggle_library_clip_bookmark(request, clip_id: str):
             message="Could not find the requested clip.",
         )
 
-    existing = SavedClip.objects.filter(user=user, clip=clip).first()
-    if existing:
-        existing.delete()
-        Clip.objects.filter(id=clip.id, saves_count__gt=0).update(
-            saves_count=F("saves_count") - 1
-        )
-        is_saved = False
-    else:
-        SavedClip.objects.create(user=user, clip=clip)
-        Clip.objects.filter(id=clip.id).update(saves_count=F("saves_count") + 1)
-        is_saved = True
+    with transaction.atomic():
+        existing_qs = SavedClip.objects.select_for_update().filter(user=user, clip=clip)
+        if existing_qs.exists():
+            affected_col_ids = list(
+                existing_qs.filter(collection__isnull=False).values_list(
+                    "collection_id", flat=True
+                )
+            )
+            existing_qs.delete()
+            for col_id in set(affected_col_ids):
+                real_col_count = (
+                    SavedClip.objects.filter(user=user, collection_id=col_id)
+                    .values("clip_id")
+                    .distinct()
+                    .count()
+                )
+                Collection.objects.filter(id=col_id, owner=user).update(
+                    clips_count=real_col_count
+                )
+            is_saved = False
+        else:
+            try:
+                with transaction.atomic():
+                    SavedClip.objects.create(user=user, clip=clip, collection=None)
+            except IntegrityError:
+                pass
+            is_saved = True
 
-    clip.refresh_from_db(fields=["saves_count"])
+        live_saves = (
+            SavedClip.objects.filter(clip_id=clip.id)
+            .values("user_id")
+            .distinct()
+            .count()
+        )
+        Clip.objects.filter(id=clip.id).update(saves_count=live_saves)
+
     return {
         "status": "ok",
         "clip_id": str(clip.id),
         "is_saved": is_saved,
-        "saves_count": clip.saves_count,
+        "saves_count": live_saves,
     }
+
+
+def _resolve_popular_week_category(clip: Clip) -> str:
+    key = (clip.filter_key or "").lower()
+    cat = (clip.category_label or "").lower()
+    if key in ("duas", "adhkar") or "adhkar" in cat or "dua" in cat:
+        return "adhkar"
+    if key in ("quran", "tafsir") or "tafsir" in cat or "quran" in cat or "surah" in clip.title.lower():
+        return "tafsir"
+    if key in ("family", "seerah") or "family" in cat or "home" in clip.title.lower():
+        return "family"
+    return "heart"
+
+
+@library_router.get("/popular", response=PopularThisWeekResponseSchema)
+@library_router.get("/popular/", response=PopularThisWeekResponseSchema)
+@rate_limit("library_popular_read", limit=120, window_seconds=60)
+def list_popular_this_week(
+    request,
+    category: str = "all",
+    sort_by: str = "most_saved",
+    q: str = "",
+):
+    """
+    Returns the dedicated 'Popular This Week' 2-column catalog screen (/library/popular),
+    supporting category filters ('all', 'adhkar', 'tafsir', 'family', 'heart') and
+    sort toggle ('most_saved', 'latest').
+    """
+    user = get_optional_user(request)
+    saved_clip_ids: set[str] = set()
+    if user:
+        from apps.feed.ranking import record_user_search_signal
+
+        record_user_search_signal(user, query=q, topic_filter=category)
+        saved_clip_ids = {
+            str(cid)
+            for cid in SavedClip.objects.filter(user=user).values_list(
+                "clip_id", flat=True
+            )
+        }
+
+    qs = Clip.objects.filter(
+        verification_status=Clip.VerificationStatus.APPROVED,
+        is_popular_this_week=True,
+    ).select_related("creator")
+
+    clean_q = q.strip()
+    if clean_q:
+        qs = qs.filter(
+            Q(title__icontains=clean_q)
+            | Q(caption__icontains=clean_q)
+            | Q(scholar_name__icontains=clean_q)
+            | Q(category_label__icontains=clean_q)
+        )
+
+    clean_sort = sort_by.strip().lower()
+    if clean_sort == "latest":
+        qs = qs.order_by("-created_at")
+    else:
+        clean_sort = "most_saved"
+        qs = qs.order_by("-saves_count", "-views_count")
+
+    all_popular = list(qs)
+    top_saved_clip_id: str | None = None
+    if all_popular:
+        most_saved_clip = max(all_popular, key=lambda c: (c.saves_count, c.views_count))
+        top_saved_clip_id = str(most_saved_clip.id)
+
+    clean_cat = category.strip().lower() or "all"
+    serialized_clips: list[PopularThisWeekClipSchema] = []
+
+    for clip in all_popular:
+        resolved_cat = _resolve_popular_week_category(clip)
+        if clean_cat != "all" and resolved_cat != clean_cat:
+            continue
+
+        is_top_saved = str(clip.id) == top_saved_clip_id
+        badge_label = (
+            "#1 Most Saved"
+            if is_top_saved
+            else (clip.category_label or resolved_cat.capitalize())
+        )
+        serialized_clips.append(
+            PopularThisWeekClipSchema(
+                id=str(clip.id),
+                filter_category=resolved_cat,
+                badge_label=badge_label,
+                is_top_saved=is_top_saved,
+                title=clip.title or clip.caption[:60],
+                speaker=(clip.creator.full_name or clip.creator.username)
+                if clip.creator
+                else clip.scholar_name,
+                speaker_slug=clip.creator.username
+                if clip.creator
+                else _slugify_speaker(clip.scholar_name),
+                speaker_citation="",
+                duration=_format_duration_mmss(clip.duration_seconds),
+                duration_seconds=clip.duration_seconds,
+                views=f"{_format_compact_views(clip.views_count)} views",
+                views_count=clip.views_count,
+                saves_count=clip.saves_count,
+                image_url=resolve_cdn_poster_url(clip.resolved_poster_url),
+                video_url=resolve_cdn_video_url(clip.resolved_video_url, request=request),
+                is_saved=str(clip.id) in saved_clip_ids,
+                created_at_iso=clip.created_at.isoformat(),
+            )
+        )
+
+    return PopularThisWeekResponseSchema(
+        category=clean_cat,
+        sort_by=clean_sort,
+        total_count=len(serialized_clips),
+        period_label="Past 7 Days",
+        verified_authentic=True,
+        clips=serialized_clips,
+    )
+
+
+LIBRARY_TOPIC_LABELS = {
+    "all": "Library",
+    "clips": "Short Clips",
+    "duas": "Duas",
+    "quran": "Quran & Tafsir",
+    "prayer": "Prayer (Salah)",
+    "akhlaq": "Character (Akhlaq)",
+    "seerah": "Seerah & Sunnah",
+    "tazkiyah": "Tazkiyah",
+}
+
+POPULAR_CATEGORY_LABELS = {
+    "all": "Popular This Week",
+    "adhkar": "Popular • Daily Adhkar",
+    "tafsir": "Popular • Quran Tafsir",
+    "family": "Popular • Family",
+    "heart": "Popular • Heart & Mind",
+}
+
+
+@library_router.get("/watch", response=LibraryWatchResponseSchema)
+@rate_limit("library_watch_read", limit=120, window_seconds=60)
+def get_library_watch_queue(
+    request: HttpRequest,
+    focus_clip_id: str = "",
+    source: str = "explore",
+    topic: str = "all",
+    category: str = "all",
+    sort_by: str = "recent",
+    q: str = "",
+):
+    """
+    Public/Optional-Auth Endpoint: Returns the topic/search/popular Library queue as playable `FeedClipSchema`
+    items for `/library/watch`. 100% exempt from `DailyWatchSession` ("Bookshelf Mode") so intentional study
+    in `/library` and `/library/popular` plays freely without counting toward or getting cut off by daily feed limits.
+    """
+    user = get_optional_user(request)
+    clean_focus = focus_clip_id.strip()
+    clean_source = source.strip().lower() or "explore"
+    clean_topic = topic.strip().lower() or "all"
+    clean_cat = category.strip().lower() or "all"
+    clean_sort = sort_by.strip().lower() or "recent"
+    clean_q = q.strip()
+    max_cap = getattr(settings, "BARAKAH_MAX_CLIP_DURATION_SECONDS", 120)
+
+    liked_clip_ids: set[str] = set()
+    saved_clip_ids: set[str] = set()
+    reshared_clip_ids: set[str] = set()
+    followed_creator_ids: set = set()
+
+    if user:
+        liked_clip_ids = {
+            str(cid)
+            for cid in ClipLike.objects.filter(user=user).values_list("clip_id", flat=True)
+        }
+        saved_clip_ids = {
+            str(cid)
+            for cid in SavedClip.objects.filter(user=user).values_list("clip_id", flat=True)
+        }
+        reshared_clip_ids = {
+            str(cid)
+            for cid in ClipReshare.objects.filter(user=user).values_list("clip_id", flat=True)
+        }
+        follows = list(
+            CreatorFollow.objects.filter(follower=user).select_related("creator")
+        )
+        followed_creator_ids = {rel.creator_id for rel in follows}
+
+    base_approved = (
+        Clip.objects.filter(verification_status=Clip.VerificationStatus.APPROVED)
+        .exclude(video_url="")
+        .select_related("creator")
+    )
+
+    if clean_source == "popular_page":
+        back_href = "/library/popular"
+        context_title = POPULAR_CATEGORY_LABELS.get(clean_cat, "Popular This Week")
+        pop_qs = base_approved.filter(is_popular_this_week=True)
+        if clean_q:
+            pop_qs = pop_qs.filter(
+                Q(title__icontains=clean_q)
+                | Q(caption__icontains=clean_q)
+                | Q(scholar_name__icontains=clean_q)
+                | Q(category_label__icontains=clean_q)
+            )
+        pop_qs = (
+            pop_qs.order_by("-created_at")
+            if clean_sort == "latest"
+            else pop_qs.order_by("-saves_count", "-views_count")
+        )
+        candidate_clips = [
+            c
+            for c in pop_qs
+            if clean_cat == "all" or _resolve_popular_week_category(c) == clean_cat
+        ]
+    elif clean_source == "popular_row":
+        back_href = "/library"
+        topic_label = LIBRARY_TOPIC_LABELS.get(clean_topic, "Library")
+        context_title = (
+            f"Popular • {topic_label}" if clean_topic != "all" else "Popular this week"
+        )
+        candidate_clips = list(
+            _apply_library_filters_and_sort(
+                base_approved.filter(is_popular_this_week=True),
+                q=clean_q,
+                filter_key=clean_topic,
+                sort_by="popular",
+            )
+        )
+    else:
+        back_href = "/library"
+        if clean_q:
+            context_title = f'Search: "{clean_q}"'
+        else:
+            context_title = LIBRARY_TOPIC_LABELS.get(clean_topic, "Library")
+        candidate_clips = list(
+            _apply_library_filters_and_sort(
+                base_approved,
+                q=clean_q,
+                filter_key=clean_topic,
+                sort_by=clean_sort,
+            )
+        )
+
+    # Ensure `focus_clip_id` is always included even if filters changed
+    focus_uuid = parse_uuid_or_none(clean_focus) if clean_focus else None
+    if focus_uuid and not any(str(c.id) == str(focus_uuid) for c in candidate_clips):
+        focused_clip = base_approved.filter(id=focus_uuid).first()
+        if focused_clip:
+            candidate_clips = [focused_clip] + candidate_clips
+
+    seen_ids: set[str] = set()
+    serialized_clips: list[FeedClipSchema] = []
+    for clip in candidate_clips:
+        cid = str(clip.id)
+        if cid in seen_ids:
+            continue
+        resolved_video = resolve_cdn_video_url(clip.resolved_video_url, request=request)
+        if not resolved_video:
+            continue
+        seen_ids.add(cid)
+
+        uploader_name = (
+            (clip.creator.full_name or clip.creator.username)
+            if clip.creator
+            else clip.scholar_name
+        )
+        uploader_slug = (
+            clip.creator.username
+            if clip.creator
+            else slugify_scholar_name(clip.scholar_name)
+        )
+        uploader_avatar = clean_avatar_url(clip.creator.avatar_url) if clip.creator else ""
+        uploader_institute = (
+            (clip.creator.institution or "").strip() if clip.creator else ""
+        )
+        speaker_citation = ""
+
+        tags = (
+            [str(t) for t in clip.topic_tags if str(t).strip()]
+            if isinstance(clip.topic_tags, list)
+            else []
+        )
+        is_creator_followed = clip.creator_id in followed_creator_ids
+
+        serialized_clips.append(
+            FeedClipSchema(
+                id=cid,
+                title=clip.title or clip.caption[:60],
+                video_src=resolved_video,
+                cdn_video_src=resolved_video,
+                poster_url=resolve_cdn_poster_url(clip.resolved_poster_url),
+                scholar=uploader_name,
+                scholar_slug=uploader_slug,
+                speaker_citation=speaker_citation,
+                topic_label=(clip.category_label or clip.filter_key or "Tadabbur").split("•")[0].strip(),
+                is_own_upload=bool(user and clip.creator_id == user.id),
+                is_verified=bool(clip.creator and clip.creator.is_verified_creator),
+                institute=uploader_institute,
+                avatar=uploader_avatar,
+                arabic_ayah=(clip.arabic_ayah or "").strip(),
+                ayah_ref=(clip.quran_reference or "").strip(),
+                caption=clip.caption,
+                tags=tags,
+                likes_count=clip.likes_count,
+                comments_count=clip.comments_count,
+                saves_count=clip.saves_count,
+                reshares_count=getattr(clip, "reshares_count", 0),
+                is_liked=cid in liked_clip_ids,
+                is_saved=cid in saved_clip_ids,
+                is_reshared=cid in reshared_clip_ids,
+                is_following=is_creator_followed,
+                duration_seconds=min(int(clip.duration_seconds or 30), max_cap),
+                max_duration_seconds=max_cap,
+            )
+        )
+
+    initial_index = 0
+    if clean_focus:
+        for idx, item in enumerate(serialized_clips):
+            if item.id == clean_focus:
+                initial_index = idx
+                break
+
+    return LibraryWatchResponseSchema(
+        source=clean_source,
+        context_title=context_title,
+        back_href=back_href,
+        total_count=len(serialized_clips),
+        initial_index=initial_index,
+        clips=serialized_clips,
+    )

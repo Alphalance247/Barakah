@@ -3,6 +3,7 @@ Root Django Ninja API v1 instance for Barakah.
 Includes unified, structured JSON error handling (`status`, `code`, `message`, `field_errors`)
 so the frontend always receives clear, actionable error payloads.
 """
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.http import HttpRequest
 from ninja import NinjaAPI
 from ninja.errors import ValidationError as NinjaValidationError, HttpError
@@ -10,13 +11,14 @@ from apps.accounts.api import auth_router, profiles_router, StructuredAPIError
 from apps.content.api import content_router, library_router
 from apps.feed.api import feed_router
 from apps.interactions.api import interactions_router, saved_router
+from apps.moderation.api import moderation_router
 
 api = NinjaAPI(
     title="Barakah Sanctuary API",
     version="1.0.0",
     description=(
         "Verified Islamic short-video and lecture PWA backend. "
-        "Enforces the 90-second clip duration cap, finite daily Fajr watch quota, "
+        "Enforces the 120-second (2-minute) clip duration cap, finite daily Fajr watch quota, "
         "and Automated Sacred Verification queue."
     ),
     urls_namespace="barakah_api_v1",
@@ -80,13 +82,41 @@ def handle_http_error(request: HttpRequest, exc: HttpError):
     )
 
 
+@api.exception_handler(DjangoValidationError)
+def handle_django_validation_error(request: HttpRequest, exc: DjangoValidationError):
+    """Prevents unhandled Django ValidationErrors (such as malformed UUID lookups) from crashing with 500."""
+    raw_messages = exc.messages if hasattr(exc, "messages") else [str(exc)]
+    combined = " ".join(str(m) for m in raw_messages)
+    if "not a valid uuid" in combined.lower():
+        return api.create_response(
+            request,
+            {
+                "status": "error",
+                "code": "NOT_FOUND",
+                "message": "The requested resource could not be found.",
+                "field_errors": {},
+            },
+            status=404,
+        )
+    return api.create_response(
+        request,
+        {
+            "status": "error",
+            "code": "VALIDATION_ERROR",
+            "message": raw_messages[0] if raw_messages else "Invalid request data.",
+            "field_errors": {},
+        },
+        status=400,
+    )
+
+
 @api.get("/health", tags=["System"])
 def health_check(request):
     """Health check endpoint verifying API & domain constraints."""
     return {
         "status": "ok",
         "service": "barakah-backend",
-        "max_clip_duration_seconds": 90,
+        "max_clip_duration_seconds": 120,
         "default_daily_watch_limit": 20,
         "reset_cycle": "Fajr (05:12 AM)",
     }
@@ -99,3 +129,4 @@ api.add_router("/content/", content_router, tags=["Upload & Sacred Verification"
 api.add_router("/library/", library_router, tags=["Topic Library & Discovery"])
 api.add_router("/interactions/", interactions_router, tags=["Likes, Comments & Moderation"])
 api.add_router("/saved/", saved_router, tags=["Saved Collections & Fajr Reminders"])
+api.add_router("/moderation/", moderation_router, tags=["Automated Content Verification & Review Queue"])

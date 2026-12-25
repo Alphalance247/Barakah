@@ -1,11 +1,11 @@
 """
 Models for Topic, Clip (Reels, Posts, Lectures), and ClipMediaAsset.
-Enforces the 90-second clip duration rule and Automated Sacred Verification workflow.
+Enforces the 120-second (2-minute) clip duration rule and Automated Sacred Verification workflow.
 """
 from django.conf import settings
 from django.db import models
 from apps.common.models import TimeStampedUUIDModel
-from apps.common.validators import validate_clip_duration
+from apps.common.validators import validate_clip_duration, validate_upload_file_size
 
 
 class Topic(TimeStampedUUIDModel):
@@ -25,22 +25,75 @@ class Topic(TimeStampedUUIDModel):
         return self.name
 
 
+class UploadedMedia(TimeStampedUUIDModel):
+    """
+    Tracks ownership and quarantine lifecycle of every uploaded video/image file.
+    Files stay in private quarantine storage until moderation approves and publishes them.
+    """
+
+    class MediaType(models.TextChoices):
+        IMAGE = "image", "Image"
+        VIDEO = "video", "Video"
+
+    class Status(models.TextChoices):
+        UPLOADED = "UPLOADED", "Uploaded to quarantine"
+        ATTACHED = "ATTACHED", "Attached to submission"
+        PUBLISHED = "PUBLISHED", "Published to public storage"
+        PURGED = "PURGED", "Purged"
+
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="uploaded_media",
+    )
+    storage_key = models.CharField(max_length=500, unique=True)
+    public_key = models.CharField(max_length=500, blank=True, default="")
+    media_type = models.CharField(
+        max_length=12,
+        choices=MediaType.choices,
+        default=MediaType.VIDEO,
+    )
+    mime = models.CharField(max_length=100, blank=True, default="")
+    size_bytes = models.PositiveBigIntegerField(default=0)
+    sha256 = models.CharField(max_length=64, blank=True, default="", db_index=True)
+    duration_ms = models.PositiveIntegerField(null=True, blank=True)
+    width = models.PositiveIntegerField(null=True, blank=True)
+    height = models.PositiveIntegerField(null=True, blank=True)
+    status = models.CharField(
+        max_length=16,
+        choices=Status.choices,
+        default=Status.UPLOADED,
+        db_index=True,
+    )
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self) -> str:
+        return f"{self.media_type} ({self.status}) — {self.storage_key}"
+
+
 class Clip(TimeStampedUUIDModel):
     """
-    A short vertical Reel (<= 90s), Photo Post, or Lecture URL submitted to Barakah.
-    Must pass Sacred Verification (APPROVED) before appearing on public Explore/Library feeds.
+    A short vertical Reel (<= 120s), Photo Post, or Lecture URL submitted to Barakah.
+    Must pass verification (APPROVED) before appearing on public Explore/Library feeds.
     """
 
     class FormatChoices(models.TextChoices):
-        REEL = "REEL", "Vertical Reel (<= 90s)"
+        REEL = "REEL", "Vertical Reel (<= 120s)"
         POST = "POST", "Photo / Carousel Post"
         LECTURE_URL = "LECTURE_URL", "Verified Lecture URL"
 
     class VerificationStatus(models.TextChoices):
         DRAFT = "DRAFT", "Draft"
-        PENDING = "PENDING", "Pending Sacred Verification"
-        APPROVED = "APPROVED", "Approved & Verified"
-        REJECTED = "REJECTED", "Rejected"
+        PROCESSING = "PROCESSING", "Checking upload"
+        PENDING = "PENDING", "Pending review"
+        NEEDS_REVIEW = "NEEDS_REVIEW", "Under human review"
+        AUTO_REJECTED = "AUTO_REJECTED", "Possible problem (pending confirmation)"
+        APPROVED = "APPROVED", "Approved & Live"
+        REJECTED = "REJECTED", "Not approved"
+        HIDDEN_PENDING_REVIEW = "HIDDEN_PENDING_REVIEW", "Hidden pending report review"
+        REMOVED = "REMOVED", "Removed"
 
     creator = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -57,14 +110,28 @@ class Clip(TimeStampedUUIDModel):
     title = models.CharField(max_length=200, blank=True, default="")
     caption = models.TextField(max_length=1000)
 
-    # Media & Duration (90s max enforced on Reels)
+    # Media & Duration (120s max enforced on Reels) — FileFields upload straight to S3 / CloudFront
+    video_file = models.FileField(
+        upload_to="videos/%Y/%m/",
+        validators=[validate_upload_file_size],
+        blank=True,
+        null=True,
+        help_text="Upload a video directly to S3 (served via CloudFront). Automatically syncs video_url.",
+    )
+    poster_image = models.ImageField(
+        upload_to="posters/%Y/%m/",
+        validators=[validate_upload_file_size],
+        blank=True,
+        null=True,
+        help_text="Optional cover/thumbnail image uploaded directly to S3 (served via CloudFront).",
+    )
     video_url = models.URLField(max_length=500, blank=True, default="")
     poster_url = models.URLField(max_length=500, blank=True, default="")
     lecture_source_url = models.URLField(max_length=500, blank=True, default="")
     duration_seconds = models.PositiveSmallIntegerField(
         default=60,
         validators=[validate_clip_duration],
-        help_text="Strictly capped at 90 seconds (1m 30s) for vertical feed Reels.",
+        help_text="Strictly capped at 120 seconds (02:00) for vertical feed Reels.",
     )
 
     # Islamic Context & References (Step 2 of Upload Flow & Library Discovery)
@@ -87,7 +154,7 @@ class Clip(TimeStampedUUIDModel):
         help_text="Featured in the Library 'Popular this week' horizontal carousel.",
     )
     topic_tags = models.JSONField(default=list, blank=True)
-    scholar_name = models.CharField(max_length=150)
+    scholar_name = models.CharField(max_length=150, blank=True, default="")
     institute_name = models.CharField(max_length=150, blank=True, default="")
     quran_reference = models.CharField(max_length=140, blank=True, default="")
     arabic_ayah = models.CharField(max_length=300, blank=True, default="")
@@ -108,26 +175,86 @@ class Clip(TimeStampedUUIDModel):
         help_text="Generate verified English & Arabic subtitles.",
     )
 
-    # Sacred Verification State Machine
+    # Verification State Machine & R-1/R-2/R-3 Feedback Fields
     verification_status = models.CharField(
-        max_length=20,
+        max_length=24,
         choices=VerificationStatus.choices,
-        default=VerificationStatus.PENDING,
+        default=VerificationStatus.PROCESSING,
         db_index=True,
     )
+    verification_step = models.CharField(max_length=32, blank=True, default="")
+    step_started_at = models.DateTimeField(null=True, blank=True)
+    rejection_code = models.CharField(max_length=32, blank=True, default="")
+    rejection_part = models.CharField(max_length=20, blank=True, default="")
+    rejection_media_index = models.PositiveSmallIntegerField(null=True, blank=True)
+    rejection_at_ms = models.PositiveIntegerField(null=True, blank=True)
+    rejection_note = models.CharField(max_length=200, blank=True, default="")
+    rejection_final = models.BooleanField(default=False)
     rejection_reason = models.TextField(blank=True, default="")
     verified_at = models.DateTimeField(null=True, blank=True)
+    published_at = models.DateTimeField(null=True, blank=True)
 
     # Engagement Counters
     views_count = models.PositiveIntegerField(default=0)
     likes_count = models.PositiveIntegerField(default=0)
     comments_count = models.PositiveIntegerField(default=0)
     saves_count = models.PositiveIntegerField(default=0)
+    reshares_count = models.PositiveIntegerField(default=0)
 
     class Meta:
         ordering = ["-created_at"]
         verbose_name = "Library Clip & Submission"
         verbose_name_plural = "Library Catalog (Popular & Short Clips)"
+        indexes = [
+            models.Index(fields=["verification_status", "created_at"]),
+        ]
+
+    @property
+    def resolved_video_url(self) -> str:
+        """Prefers the S3/CloudFront `video_file.url` directly over any legacy `video_url` string."""
+        if self.video_file:
+            try:
+                return self.video_file.url
+            except Exception:
+                pass
+        return (self.video_url or "").strip()
+
+    @property
+    def resolved_poster_url(self) -> str:
+        """Prefers the S3/CloudFront `poster_image.url` and drops expired mockup URLs."""
+        if self.poster_image:
+            try:
+                return self.poster_image.url
+            except Exception:
+                pass
+        raw = (self.poster_url or "").strip()
+        if "lh3.googleusercontent.com/aida-public" in raw:
+            return ""
+        return raw
+
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        sync_fields: list[str] = []
+        if self.video_file:
+            try:
+                f_url = self.video_file.url
+                if f_url and self.video_url != f_url:
+                    self.video_url = f_url
+                    sync_fields.append("video_url")
+            except Exception:
+                pass
+        if self.poster_image:
+            try:
+                p_url = self.poster_image.url
+                if p_url and self.poster_url != p_url:
+                    self.poster_url = p_url
+                    sync_fields.append("poster_url")
+            except Exception:
+                pass
+        if sync_fields:
+            Clip.objects.filter(pk=self.pk).update(
+                **{field: getattr(self, field) for field in sync_fields}
+            )
 
     def __str__(self) -> str:
         return f"[{self.verification_status}] {self.title or self.caption[:40]} — {self.scholar_name}"
@@ -145,7 +272,12 @@ class ClipMediaAsset(TimeStampedUUIDModel):
         on_delete=models.CASCADE,
         related_name="media_assets",
     )
-    file = models.FileField(upload_to="uploads/clips/%Y/%m/", blank=True, null=True)
+    file = models.FileField(
+        upload_to="uploads/clips/%Y/%m/",
+        validators=[validate_upload_file_size],
+        blank=True,
+        null=True,
+    )
     external_url = models.URLField(max_length=500, blank=True, default="")
     media_type = models.CharField(
         max_length=12,
@@ -157,3 +289,23 @@ class ClipMediaAsset(TimeStampedUUIDModel):
 
     class Meta:
         ordering = ["order_index", "created_at"]
+
+
+class ClipUploadAttachment(TimeStampedUUIDModel):
+    """Ordered link between a Clip submission and one or more quarantined UploadedMedia files."""
+
+    clip = models.ForeignKey(
+        Clip,
+        on_delete=models.CASCADE,
+        related_name="upload_attachments",
+    )
+    media = models.ForeignKey(
+        UploadedMedia,
+        on_delete=models.CASCADE,
+        related_name="clip_attachments",
+    )
+    order_index = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ["order_index", "created_at"]
+        unique_together = ("clip", "media")

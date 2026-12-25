@@ -9,8 +9,8 @@ This document defines the production backend architecture, domain rules, securit
    - Every user has a `daily_watch_limit` (`20`, `30`, or `50` clips/day; default `20`).
    - A `DailyWatchSession` record tracks how many clips a user has watched during the current Fajr-to-Fajr cycle.
    - Once `watched_count >= daily_watch_limit` (plus any explicit `+10` extension), the feed endpoint returns `is_caught_up: true`, prompting the frontend's *"You're all caught up, alhamdulillah"* screen.
-2. **Strict 90-Second Clip Cap (`apps/content/`)**:
-   - Short vertical clips (`format = "REEL"`) are strictly validated so `duration_seconds <= 90` (`01:30`).
+2. **Strict 2-Minute (120-Second) Clip Cap (`apps/content/`)**:
+   - Short vertical clips (`format = "REEL"`) are validated so `duration_seconds <= 120` (`02:00`), with client-side automatic trimming on uploads exceeding 2 minutes.
 3. **Sacred Content Verification State Machine (`apps/content/`)**:
    - Every uploaded clip, photo post, or lecture link enters a moderation pipeline:
      - `DRAFT` → `PENDING` (Automated Sacred Verification & Scholar Review Queue) → `APPROVED` or `REJECTED` (with `rejection_reason`).
@@ -61,7 +61,7 @@ backend/
     ├── common/                     # Shared base models (UUIDModel, TimeStampedModel), permissions, validators
     │   ├── __init__.py
     │   ├── models.py
-    │   └── validators.py           # Profanity & 90s clip duration validators
+    │   └── validators.py           # Profanity & 120s clip duration validators
     ├── accounts/                   # Custom User, Scholar profiles, Follows, Daily Watch Limit
     │   ├── __init__.py
     │   ├── apps.py

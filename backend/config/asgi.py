@@ -1,6 +1,131 @@
-"""ASGI config for Barakah backend."""
+"""
+ASGI config for Barakah backend with authenticated native WebSocket support (`/ws/interactions/`).
+Defaults to `config.settings.production` (fail-safe); local dev sets `DJANGO_SETTINGS_MODULE=config.settings.local`
+in `.env` or the shell.
+"""
+import asyncio
+from http.cookies import SimpleCookie
+import json
 import os
-from django.core.asgi import get_asgi_application
+from pathlib import Path
+from dotenv import load_dotenv
 
-os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings.local")
-application = get_asgi_application()
+load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings.production")
+
+from django.conf import settings  # noqa: E402
+from django.contrib.staticfiles.handlers import ASGIStaticFilesHandler  # noqa: E402
+from django.core.asgi import get_asgi_application  # noqa: E402
+
+_raw_asgi_app = get_asgi_application()
+django_asgi_app = (
+    ASGIStaticFilesHandler(_raw_asgi_app) if settings.DEBUG else _raw_asgi_app
+)
+
+from apps.accounts.auth import decode_user_from_token  # noqa: E402
+from apps.common.realtime import (  # noqa: E402
+    get_events_since,
+    subscribe_async_queue,
+    unsubscribe_async_queue,
+)
+
+
+def _extract_ws_token(scope) -> str:
+    headers = {
+        k.decode("latin1").lower(): v.decode("latin1")
+        for k, v in (scope.get("headers") or [])
+    }
+    cookie_header = headers.get("cookie", "")
+    if cookie_header:
+        jar = SimpleCookie()
+        try:
+            jar.load(cookie_header)
+            if "barakah_http_token" in jar and jar["barakah_http_token"].value:
+                return jar["barakah_http_token"].value.strip()
+        except Exception:
+            pass
+
+    auth_header = headers.get("authorization", "")
+    if auth_header.startswith("Bearer "):
+        return auth_header.removeprefix("Bearer ").strip()
+
+    return ""
+
+
+async def websocket_interactions_handler(scope, receive, send):
+    """Authenticated native ASGI WebSocket handler for `ws://.../ws/interactions/`."""
+    event = await receive()
+    if event["type"] != "websocket.connect":
+        return
+
+    token = _extract_ws_token(scope)
+    user = await asyncio.to_thread(decode_user_from_token, token) if token else None
+    if not user:
+        await send({"type": "websocket.close", "code": 4401})
+        return
+
+    await send({"type": "websocket.accept"})
+    latest_seq, _ = get_events_since(0)
+    await send(
+        {
+            "type": "websocket.send",
+            "text": json.dumps(
+                {
+                    "type": "connected",
+                    "seq": latest_seq,
+                    "service": "barakah-realtime-ws",
+                }
+            ),
+        }
+    )
+
+    subscription = subscribe_async_queue()
+    _, queue = subscription
+    try:
+        while True:
+            recv_task = asyncio.create_task(receive())
+            queue_task = asyncio.create_task(queue.get())
+            done, pending = await asyncio.wait(
+                [recv_task, queue_task],
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            for task in pending:
+                task.cancel()
+                try:
+                    await task
+                except asyncio.CancelledError:
+                    pass
+
+            if recv_task in done:
+                msg = recv_task.result()
+                if msg["type"] == "websocket.disconnect":
+                    break
+                if msg["type"] == "websocket.receive" and msg.get("text"):
+                    await send(
+                        {
+                            "type": "websocket.send",
+                            "text": json.dumps({"type": "pong"}),
+                        }
+                    )
+
+            if queue_task in done:
+                realtime_event = queue_task.result()
+                await send(
+                    {
+                        "type": "websocket.send",
+                        "text": json.dumps(realtime_event),
+                    }
+                )
+    except asyncio.CancelledError:
+        pass
+    finally:
+        unsubscribe_async_queue(subscription)
+
+
+async def application(scope, receive, send):
+    if scope["type"] == "websocket" and scope.get("path", "").startswith(
+        "/ws/interactions"
+    ):
+        await websocket_interactions_handler(scope, receive, send)
+        return
+    await django_asgi_app(scope, receive, send)

@@ -8,8 +8,8 @@ Always consult:
 1. **Frontend Location**: `frontend/` (Next.js 16 App Router, React 19, TypeScript, Tailwind CSS v4, `react-icons/md` inline SVGs).
 2. **Backend Location**: `backend/` (Python 3.12+, Django 5.1+, Django Ninja, Argon2id, PostgreSQL / SQLite local dev).
 3. **Design Philosophy**:
-   - **Finite by design**: The home feed ends after ~20 clips (configurable to `20`, `30`, or `50` in Profile, resetting at Fajr) with a calm *"You're all caught up, alhamdulillah"* screen.
-   - **Strict 90s Clip Limit**: Every vertical Reel in the feed is strictly capped at `90` seconds (`01:30`).
+   - **Finite by design**: The home feed ends after ~20 clips (configurable to `20`, `30`, or `50` in Profile, tracked via `DailyWatchSession` and resetting at Fajr) with a calm *"You're all caught up, alhamdulillah"* screen.
+   - **Strict 2-Minute (120s) Clip Limit & Auto-Trim**: Every vertical Reel in the feed is capped at `120` seconds (`02:00`), and uploads longer than 2 minutes are automatically trimmed to `02:00`.
    - **No dark patterns**: Never use red notification badges, streak-guilt, autoplay chains, or "who's online" indicators.
    - **Trust is visible**: Every clip displays its topic chip, source/scholar name, and gold verified badge (`#D4A843` light / `#E2BE62` dark).
 4. **Color Tokens**:
