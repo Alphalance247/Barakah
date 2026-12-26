@@ -270,6 +270,8 @@ export function SingleReelStage({
   const [isVideoFrameReady, setIsVideoFrameReady] = useState(false);
   const [showPlayBadge, setShowPlayBadge] = useState(false);
   const [autoplayMutedByBrowser, setAutoplayMutedByBrowser] = useState(false);
+  const [isPortraitVideo, setIsPortraitVideo] = useState(true);
+  const [isManualFill, setIsManualFill] = useState(false);
   const [actualDuration, setActualDuration] = useState<number>(
     Math.min(
       clip.duration_seconds || MAX_CLIP_DURATION_SECONDS,
@@ -522,6 +524,10 @@ export function SingleReelStage({
 
   const handleLoadedMetadata = () => {
     syncEffectiveDuration();
+    const vid = videoRef.current;
+    if (vid && vid.videoWidth > 0 && vid.videoHeight > 0) {
+      setIsPortraitVideo(vid.videoHeight >= vid.videoWidth * 1.12);
+    }
     setIsVideoFrameReady(true);
   };
 
@@ -829,11 +835,32 @@ export function SingleReelStage({
       .charAt(0)
       .toUpperCase() || "B";
 
+  const shouldCoverFill = isPortraitVideo || isManualFill;
+
   return (
     <div
       style={{ scrollSnapStop: "always" }}
       className="snap-start snap-always shrink-0 relative w-full h-dvh overflow-hidden bg-black select-none"
     >
+      {/* Subtle Ambient Backdrop for Landscape / Square Clips (eliminates harsh dead-black bars) */}
+      {!shouldCoverFill && (
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 w-full h-[calc(100dvh-3.5rem)] overflow-hidden pointer-events-none"
+        >
+          {clip.poster_url ? (
+            <img
+              src={clip.poster_url}
+              alt=""
+              className="w-full h-full object-cover scale-115 blur-2xl opacity-50 saturate-110"
+            />
+          ) : (
+            <div className="w-full h-full bg-[radial-gradient(ellipse_at_center,rgba(15,92,77,0.34)_0%,rgba(8,16,13,0.96)_72%)]" />
+          )}
+          <div className="absolute inset-0 bg-black/35" />
+        </div>
+      )}
+
       {/* Windowed Video Player: only mounts live <video> within +/-2 slides so scrolling stays instant even with 100+ uploads */}
       {shouldMountVideo ? (
         <video
@@ -899,9 +926,11 @@ export function SingleReelStage({
           onError={() => setStreamState("network-error")}
           onTimeUpdate={handleTimeUpdate}
           onEnded={handleVideoEnded}
-          className={`absolute inset-0 w-full h-[calc(100dvh-3.5rem)] object-contain bg-black transition-opacity duration-150 ${
-            isVideoFrameReady ? "opacity-100" : "opacity-95"
-          }`}
+          className={`absolute inset-0 w-full h-[calc(100dvh-3.5rem)] transition-opacity duration-150 ${
+            shouldCoverFill
+              ? "object-cover bg-black"
+              : "object-contain bg-transparent"
+          } ${isVideoFrameReady ? "opacity-100" : "opacity-95"}`}
         />
       ) : (
         <div className="absolute inset-0 w-full h-[calc(100dvh-3.5rem)] bg-black">
@@ -911,10 +940,32 @@ export function SingleReelStage({
               alt=""
               loading="lazy"
               decoding="async"
-              className="w-full h-full object-contain opacity-90"
+              className={`w-full h-full opacity-90 ${
+                shouldCoverFill ? "object-cover" : "object-contain"
+              }`}
             />
           )}
         </div>
+      )}
+
+      {/* Optional Fill / Fit Toggle for Landscape & Square Clips */}
+      {!isPortraitVideo && isVideoFrameReady && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setIsManualFill((prev) => !prev);
+          }}
+          aria-label={isManualFill ? "Fit full video" : "Fill screen"}
+          title={isManualFill ? "Fit full video" : "Fill screen"}
+          className="absolute top-14 right-3 z-30 h-8 px-2.5 rounded-full bg-black/50 backdrop-blur-md border border-white/15 text-white/90 text-[11px] font-medium flex items-center gap-1 active:scale-95 transition-all cursor-pointer"
+        >
+          <MaterialIcon
+            name={isManualFill ? "close_fullscreen" : "open_in_full"}
+            className="text-sm"
+          />
+          <span>{isManualFill ? "Fit" : "Fill"}</span>
+        </button>
       )}
 
       {streamState !== "ready" && (

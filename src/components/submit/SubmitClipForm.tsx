@@ -19,10 +19,11 @@ export interface UploadedMediaItem {
   rawDurationSeconds?: number;
   trimmedDurationSeconds?: number;
   wasAutoTrimmed?: boolean;
+  lowResWarning?: string;
   sizeLabel: string;
 }
 
-const MAX_UPLOAD_BYTES = 50 * 1024 * 1024; // 50 MB
+const MAX_UPLOAD_BYTES = 100 * 1024 * 1024; // 100 MB (normalized to crisp 1080p MP4 on upload)
 
 const INSPIRE_TAGS = ["#Tafsir", "#MorningAdhkar", "#Patience", "#Dua"];
 
@@ -103,7 +104,7 @@ export function SubmitClipForm() {
 
     const oversized = files.find((f) => f.size > MAX_UPLOAD_BYTES);
     if (oversized) {
-      showErrorToast("File must be 50 MB or smaller.");
+      showErrorToast("File must be 100 MB or smaller.");
       return;
     }
 
@@ -127,6 +128,12 @@ export function SubmitClipForm() {
           const exceedsCap = rawSeconds > MAX_CLIP_DURATION_SECONDS;
           const cappedSeconds = Math.min(rawSeconds, MAX_CLIP_DURATION_SECONDS);
           const formatted = formatDurationSeconds(cappedSeconds);
+          const vw = probeVideo.videoWidth || 0;
+          const vh = probeVideo.videoHeight || 0;
+          const lowResWarning =
+            vw > 0 && vh > 0 && Math.min(vw, vh) < 480
+              ? `Tip: This video is ${vw}×${vh}. Uploading 720p or 1080p looks much sharper in the feed.`
+              : undefined;
           setMediaItems((prev) =>
             prev.map((m) =>
               m.id === id
@@ -136,6 +143,7 @@ export function SubmitClipForm() {
                     rawDurationSeconds: Math.round(rawSeconds),
                     trimmedDurationSeconds: Math.round(cappedSeconds),
                     wasAutoTrimmed: exceedsCap,
+                    lowResWarning,
                   }
                 : m
             )
@@ -590,8 +598,9 @@ export function SubmitClipForm() {
                       Upload from your Photo Gallery
                     </h2>
                     <p className="text-xs leading-4.5 text-on-surface-variant">
-                      Tap here or drag &amp; drop pictures or video clips
-                      (JPG, PNG, WEBP, MP4, MOV) directly from your device.
+                      Tap here or drag &amp; drop HD photos or video clips up to
+                      100 MB (JPG, PNG, WEBP, MP4, MOV). Automatically optimized
+                      for crisp 1080p playback.
                     </p>
                   </div>
                   <div className="flex items-center gap-2 mt-1">
@@ -603,6 +612,17 @@ export function SubmitClipForm() {
                 </div>
               )}
             </section>
+
+            {/* Gentle non-blocking quality tip for low-resolution videos */}
+            {activeItem?.lowResWarning && !pickerError && (
+              <div className="mx-4 mt-2 px-3 py-2 rounded-xl bg-surface-container text-primary-dark text-xs leading-4 font-medium flex items-center gap-2">
+                <MaterialIcon
+                  name="high_quality"
+                  className="text-base text-secondary shrink-0"
+                />
+                <span>{activeItem.lowResWarning}</span>
+              </div>
+            )}
 
             {/* Optional validation feedback banner */}
             {pickerError && (
