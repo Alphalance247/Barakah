@@ -248,32 +248,17 @@ export function SavedWatchView({
                   </span>
                 </Link>
 
-                <div className="flex items-center gap-2 ml-auto">
-                  <span className="px-2.5 py-1 rounded-full bg-black/45 backdrop-blur-md border border-white/15 text-[11px] font-semibold text-secondary-container flex items-center gap-1">
+                <div className="flex items-center gap-1.5 ml-auto shrink-0">
+                  <span className="px-2.5 py-1 rounded-full bg-black/45 backdrop-blur-md border border-white/15 text-[11px] font-semibold text-secondary-container flex items-center gap-1 whitespace-nowrap shrink-0 tabular-nums">
                     <MaterialIcon
                       name="bookmark"
                       filled
                       className="text-xs text-secondary-container"
                     />
                     <span>
-                      {idx + 1} of {visibleClips.length}
+                      {idx + 1} / {visibleClips.length}
                     </span>
                   </span>
-
-                  <button
-                    type="button"
-                    aria-label="Toggle Audio"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setIsMuted((prev) => !prev);
-                    }}
-                    className="w-8 h-8 rounded-full bg-black/40 backdrop-blur-md border border-white/10 flex items-center justify-center text-white/90 active:scale-95 transition-transform cursor-pointer"
-                  >
-                    <MaterialIcon
-                      name={isMuted ? "volume_off" : "volume_up"}
-                      className="text-[17px]"
-                    />
-                  </button>
 
                   <UserAvatarButton variant="dark" />
                 </div>

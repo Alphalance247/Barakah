@@ -186,7 +186,7 @@ export interface SingleReelStageProps {
   remainingQuotaBadge?: string;
   customTopBar?: React.ReactNode;
   onChangeFeedTab?: (tab: "following" | "explore") => void;
-  onToggleMute: () => void;
+  onToggleMute?: () => void;
   onOpenComments: (clip: BackendFeedClip) => void;
   onOpenReport?: (clip: BackendFeedClip) => void;
   onClipWatched?: (clipId: string, slotIndex?: number) => void;
@@ -206,7 +206,6 @@ export function SingleReelStage({
   remainingQuotaBadge,
   customTopBar,
   onChangeFeedTab,
-  onToggleMute,
   onOpenComments,
   onOpenReport,
   onClipWatched,
@@ -379,6 +378,14 @@ export function SingleReelStage({
     const vid = videoRef.current;
     if (!vid) return;
 
+    let unlockAudioHandler: (() => void) | null = null;
+    const clearUnlockAudio = () => {
+      if (!unlockAudioHandler) return;
+      window.removeEventListener("pointerdown", unlockAudioHandler);
+      window.removeEventListener("keydown", unlockAudioHandler);
+      unlockAudioHandler = null;
+    };
+
     if (isActive) {
       hasEndedRef.current = false;
       maxWatchedSecondsRef.current = 0;
@@ -390,13 +397,43 @@ export function SingleReelStage({
         vid.currentTime = 0;
         setProgressPercent(0);
       }
+      vid.muted = isMuted;
       vid
         .play()
         .then(() => {
           setIsPlaying(true);
           setIsVideoFrameReady(true);
         })
-        .catch(() => setIsPlaying(false));
+        .catch(() => {
+          // If the browser blocks unmuted autoplay on a cold direct page load,
+          // start playback and immediately restore audio on the user's very first interaction.
+          if (!isMuted) {
+            vid.muted = true;
+            vid
+              .play()
+              .then(() => {
+                setIsPlaying(true);
+                setIsVideoFrameReady(true);
+                unlockAudioHandler = () => {
+                  if (videoRef.current) {
+                    videoRef.current.muted = false;
+                  }
+                  clearUnlockAudio();
+                };
+                window.addEventListener("pointerdown", unlockAudioHandler, {
+                  once: true,
+                  passive: true,
+                });
+                window.addEventListener("keydown", unlockAudioHandler, {
+                  once: true,
+                });
+              })
+              .catch(() => setIsPlaying(false));
+          } else {
+            setIsPlaying(false);
+          }
+        });
+      return () => clearUnlockAudio();
     } else {
       // If user watched at least 2.5s before swiping away, record slot completion
       if (
@@ -413,7 +450,10 @@ export function SingleReelStage({
         setProgressPercent(0);
         setIsPlaying(false);
       });
-      return () => cancelAnimationFrame(frameId);
+      return () => {
+        clearUnlockAudio();
+        cancelAnimationFrame(frameId);
+      };
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isActive]);
@@ -552,6 +592,7 @@ export function SingleReelStage({
         setProgressPercent(0);
         hasEndedRef.current = false;
       }
+      vid.muted = isMuted;
       vid.play().catch(() => {});
       setIsPlaying(true);
     } else {
@@ -753,7 +794,7 @@ export function SingleReelStage({
         onError={() => setStreamState("network-error")}
         onTimeUpdate={handleTimeUpdate}
         onEnded={handleVideoEnded}
-        className={`absolute inset-0 w-full h-[calc(100dvh-5rem)] object-contain bg-black transition-opacity duration-200 ${
+        className={`absolute inset-0 w-full h-[calc(100dvh-3.5rem)] object-contain bg-black transition-opacity duration-200 ${
           isVideoFrameReady ? "opacity-100" : "opacity-95"
         }`}
       />
@@ -767,19 +808,19 @@ export function SingleReelStage({
       )}
 
       {/* Calibrated Scrim Overlays */}
-      <div className="absolute inset-x-0 top-0 h-36 bg-linear-to-b from-black/75 via-black/30 to-transparent pointer-events-none z-10" />
-      <div className="absolute inset-x-0 bottom-0 h-96 bg-linear-to-t from-black/90 via-black/45 to-transparent pointer-events-none z-10" />
+      <div className="absolute inset-x-0 top-0 h-28 bg-linear-to-b from-black/75 via-black/30 to-transparent pointer-events-none z-10" />
+      <div className="absolute inset-x-0 bottom-0 h-80 bg-linear-to-t from-black/90 via-black/45 to-transparent pointer-events-none z-10" />
 
       {/* Top Floating Status & Action Bar */}
       {customTopBar ? (
         customTopBar
       ) : (
-        <header className="absolute top-0 inset-x-0 z-30 px-3 py-2 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-3 text-base leading-6 select-none">
+        <header className="absolute top-0 inset-x-0 z-30 px-2.5 sm:px-3 py-1.5 flex items-center justify-between gap-1.5 min-w-0">
+          <div className="flex items-center gap-2 sm:gap-3 text-sm sm:text-base leading-5 select-none min-w-0">
             <button
               type="button"
               onClick={() => onChangeFeedTab?.("following")}
-              className={`relative min-h-12 px-2 flex flex-col items-center justify-center whitespace-nowrap transition-colors cursor-pointer ${
+              className={`relative min-h-10 px-1.5 sm:px-2 flex flex-col items-center justify-center whitespace-nowrap transition-colors cursor-pointer ${
                 feedTab === "following"
                   ? "text-white font-bold"
                   : "text-white/70 hover:text-white font-medium"
@@ -787,14 +828,14 @@ export function SingleReelStage({
             >
               <span>Following</span>
               {feedTab === "following" && (
-                <span className="absolute bottom-2 w-4 h-0.5 rounded-full bg-secondary-container" />
+                <span className="absolute bottom-1 w-4 h-0.5 rounded-full bg-secondary-container" />
               )}
             </button>
 
             <button
               type="button"
               onClick={() => onChangeFeedTab?.("explore")}
-              className={`relative min-h-12 px-2 flex flex-col items-center justify-center whitespace-nowrap transition-colors cursor-pointer ${
+              className={`relative min-h-10 px-1.5 sm:px-2 flex flex-col items-center justify-center whitespace-nowrap transition-colors cursor-pointer ${
                 feedTab === "explore"
                   ? "text-white font-bold"
                   : "text-white/70 hover:text-white font-medium"
@@ -802,15 +843,15 @@ export function SingleReelStage({
             >
               <span>Explore</span>
               {feedTab === "explore" && (
-                <span className="absolute bottom-2 w-4 h-0.5 rounded-full bg-secondary-container" />
+                <span className="absolute bottom-1 w-4 h-0.5 rounded-full bg-secondary-container" />
               )}
             </button>
           </div>
 
-          <div className="flex items-center gap-1 ml-auto">
+          <div className="flex items-center gap-1 sm:gap-1.5 ml-auto shrink-0">
             {remainingQuotaBadge && (
               <span
-                className="px-2.5 py-1 rounded-full bg-black/40 backdrop-blur-md border border-white/12 text-xs leading-4 font-semibold text-white/90 tabular-nums"
+                className="px-2 sm:px-2.5 py-1 rounded-full bg-black/45 backdrop-blur-md border border-white/15 text-[11px] sm:text-xs leading-none font-semibold text-white/90 tabular-nums whitespace-nowrap shrink-0"
                 title="Position in today's mindful reflection deck"
               >
                 {remainingQuotaBadge}
@@ -820,29 +861,12 @@ export function SingleReelStage({
             <Link
               href="/library"
               aria-label="Search Library"
-              className="w-12 h-12 rounded-full flex items-center justify-center text-white/90 active:scale-95 transition-transform"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center text-white/90 shrink-0 active:scale-95 transition-transform"
             >
-              <span className="w-9 h-9 rounded-full bg-black/35 backdrop-blur-md border border-white/10 flex items-center justify-center">
-                <MaterialIcon name="search" className="text-lg" />
+              <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-black/40 backdrop-blur-md border border-white/15 flex items-center justify-center">
+                <MaterialIcon name="search" className="text-[18px]" />
               </span>
             </Link>
-
-            <button
-              type="button"
-              aria-label="Toggle Audio"
-              onClick={(e) => {
-                e.stopPropagation();
-                onToggleMute();
-              }}
-              className="w-12 h-12 rounded-full flex items-center justify-center text-white/90 active:scale-95 transition-transform cursor-pointer"
-            >
-              <span className="w-9 h-9 rounded-full bg-black/35 backdrop-blur-md border border-white/10 flex items-center justify-center">
-                <MaterialIcon
-                  name={isMuted ? "volume_off" : "volume_up"}
-                  className="text-lg"
-                />
-              </span>
-            </button>
 
             <UserAvatarButton variant="dark" />
           </div>
@@ -852,10 +876,10 @@ export function SingleReelStage({
       {/* Central Micro Play/Pause Delight Hotspot */}
       <div
         onClick={handleTogglePlay}
-        className="absolute inset-x-0 top-14 bottom-24 flex items-center justify-center cursor-pointer z-15"
+        className="absolute inset-x-0 top-14 bottom-16 flex items-center justify-center cursor-pointer z-15"
       >
         <div
-          className={`w-16 h-16 rounded-full bg-black/50 backdrop-blur-md flex items-center justify-center text-white transition-all duration-300 pointer-events-none shadow-2xl border border-white/15 ${
+          className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-black/50 backdrop-blur-md flex items-center justify-center text-white transition-all duration-300 pointer-events-none shadow-2xl border border-white/15 ${
             showPlayBadge || !isPlaying
               ? "opacity-100 scale-100"
               : "opacity-0 scale-75"
@@ -863,13 +887,13 @@ export function SingleReelStage({
         >
           <MaterialIcon
             name={isPlaying ? "pause" : "play_arrow"}
-            className="text-4xl"
+            className="text-3xl sm:text-4xl"
           />
         </div>
       </div>
 
       {/* Right Edge Floating Action Rail */}
-      <aside className="absolute right-3.5 bottom-24 z-30 flex flex-col items-center gap-3.5">
+      <aside className="absolute right-2.5 sm:right-3 bottom-17 z-30 flex flex-col items-center gap-2.5 sm:gap-3">
         <button
           type="button"
           onClick={() => {
@@ -884,12 +908,12 @@ export function SingleReelStage({
             setLikesCount(Math.max(0, prevCount + (nextLiked ? 1 : -1)));
             likeMutation.mutate({ prevLiked, prevCount });
           }}
-          className="min-w-12 min-h-12 flex flex-col items-center justify-center group focus:outline-none cursor-pointer"
+          className="min-w-10 min-h-10 flex flex-col items-center justify-center group focus:outline-none cursor-pointer"
         >
-          <div className="w-12 h-12 rounded-full bg-black/35 backdrop-blur-md border border-white/10 flex items-center justify-center text-white shadow-md active:scale-90 transition-all duration-200">
+          <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-black/35 backdrop-blur-md border border-white/10 flex items-center justify-center text-white shadow-md active:scale-90 transition-all duration-200">
             <MaterialIcon
               name="favorite"
-              className={`text-2xl drop-shadow-md transition-colors ${
+              className={`text-xl sm:text-2xl drop-shadow-md transition-colors ${
                 isLiked ? "text-error" : ""
               }`}
               style={{
@@ -897,7 +921,7 @@ export function SingleReelStage({
               }}
             />
           </div>
-          <span className="text-xs leading-4 text-white mt-1 drop-shadow-md font-semibold tracking-tight">
+          <span className="text-[11px] leading-3.5 text-white mt-0.5 drop-shadow-md font-semibold tracking-tight">
             {formatCompactCount(likesCount)}
           </span>
         </button>
@@ -905,15 +929,15 @@ export function SingleReelStage({
         <button
           type="button"
           onClick={() => onOpenComments(clip)}
-          className="min-w-12 min-h-12 flex flex-col items-center justify-center group focus:outline-none cursor-pointer"
+          className="min-w-10 min-h-10 flex flex-col items-center justify-center group focus:outline-none cursor-pointer"
         >
-          <div className="w-12 h-12 rounded-full bg-black/35 backdrop-blur-md border border-white/10 flex items-center justify-center text-white shadow-md active:scale-90 transition-all duration-200">
+          <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-black/35 backdrop-blur-md border border-white/10 flex items-center justify-center text-white shadow-md active:scale-90 transition-all duration-200">
             <MaterialIcon
               name="chat_bubble"
-              className="text-2xl drop-shadow-md"
+              className="text-xl sm:text-2xl drop-shadow-md"
             />
           </div>
-          <span className="text-xs leading-4 text-white mt-1 drop-shadow-md font-semibold tracking-tight">
+          <span className="text-[11px] leading-3.5 text-white mt-0.5 drop-shadow-md font-semibold tracking-tight">
             {formatCompactCount(commentsCount)}
           </span>
         </button>
@@ -935,7 +959,7 @@ export function SingleReelStage({
           className="flex flex-col items-center group focus:outline-none cursor-pointer"
         >
           <div
-            className={`w-12 h-12 rounded-full backdrop-blur-md flex items-center justify-center shadow-lg active:scale-90 transition-all duration-200 ${
+            className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full backdrop-blur-md flex items-center justify-center shadow-lg active:scale-90 transition-all duration-200 ${
               isBookmarked
                 ? "bg-secondary-container/90 border border-secondary-fixed/30 text-on-secondary-container"
                 : "bg-black/35 border border-white/10 text-white"
@@ -943,14 +967,14 @@ export function SingleReelStage({
           >
             <MaterialIcon
               name="bookmark"
-              className="text-2xl drop-shadow-xs"
+              className="text-xl sm:text-2xl drop-shadow-xs"
               style={{
                 fontVariationSettings: isBookmarked ? "'FILL' 1" : "'FILL' 0",
               }}
             />
           </div>
           <span
-            className={`text-xs leading-4 mt-1 drop-shadow-md font-bold tracking-tight ${
+            className={`text-[11px] leading-3.5 mt-0.5 drop-shadow-md font-bold tracking-tight ${
               isBookmarked ? "text-secondary-container" : "text-white"
             }`}
           >
@@ -976,16 +1000,16 @@ export function SingleReelStage({
           className="flex flex-col items-center group focus:outline-none cursor-pointer"
         >
           <div
-            className={`w-12 h-12 rounded-full backdrop-blur-md flex items-center justify-center shadow-md active:scale-90 transition-all duration-200 ${
+            className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full backdrop-blur-md flex items-center justify-center shadow-md active:scale-90 transition-all duration-200 ${
               isReshared
                 ? "bg-primary-container/95 border border-primary-fixed/40 text-primary-fixed"
                 : "bg-black/35 border border-white/10 text-white"
             }`}
           >
-            <MaterialIcon name="repeat" className="text-2xl drop-shadow-md" />
+            <MaterialIcon name="repeat" className="text-xl sm:text-2xl drop-shadow-md" />
           </div>
           <span
-            className={`text-xs leading-4 mt-1 drop-shadow-md font-semibold tracking-tight ${
+            className={`text-[11px] leading-3.5 mt-0.5 drop-shadow-md font-semibold tracking-tight ${
               isReshared ? "text-primary-fixed" : "text-white"
             }`}
           >
@@ -1011,12 +1035,12 @@ export function SingleReelStage({
               onShowToast("Could not copy clip link");
             }
           }}
-          className="min-w-12 min-h-12 flex flex-col items-center justify-center group focus:outline-none cursor-pointer"
+          className="min-w-10 min-h-10 flex flex-col items-center justify-center group focus:outline-none cursor-pointer"
         >
-          <div className="w-12 h-12 rounded-full bg-black/35 backdrop-blur-md border border-white/10 flex items-center justify-center text-white shadow-md active:scale-90 transition-all duration-200">
-            <MaterialIcon name="share" className="text-2xl drop-shadow-md" />
+          <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-black/35 backdrop-blur-md border border-white/10 flex items-center justify-center text-white shadow-md active:scale-90 transition-all duration-200">
+            <MaterialIcon name="share" className="text-xl sm:text-2xl drop-shadow-md" />
           </div>
-          <span className="text-xs leading-4 text-white/95 mt-1 drop-shadow-md font-medium">
+          <span className="text-[11px] leading-3.5 text-white/95 mt-0.5 drop-shadow-md font-medium">
             Share
           </span>
         </button>
@@ -1032,12 +1056,12 @@ export function SingleReelStage({
               }
               onOpenReport(clip);
             }}
-            className="min-w-12 min-h-12 flex flex-col items-center justify-center group focus:outline-none cursor-pointer"
+            className="min-w-10 min-h-10 flex flex-col items-center justify-center group focus:outline-none cursor-pointer"
           >
-            <div className="w-12 h-12 rounded-full bg-black/35 backdrop-blur-md border border-white/10 flex items-center justify-center text-white/90 hover:text-white shadow-md active:scale-90 transition-all duration-200">
-              <MaterialIcon name="flag" className="text-2xl drop-shadow-md" />
+            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-black/35 backdrop-blur-md border border-white/10 flex items-center justify-center text-white/90 hover:text-white shadow-md active:scale-90 transition-all duration-200">
+              <MaterialIcon name="flag" className="text-xl sm:text-2xl drop-shadow-md" />
             </div>
-            <span className="text-xs leading-4 text-white/90 mt-1 drop-shadow-md font-medium">
+            <span className="text-[11px] leading-3.5 text-white/90 mt-0.5 drop-shadow-md font-medium">
               Report
             </span>
           </button>
@@ -1045,10 +1069,10 @@ export function SingleReelStage({
       </aside>
 
       {/* Bottom Content Overlay */}
-      <div className="absolute bottom-24 left-0 right-18 z-25 px-4 flex flex-col gap-2 max-w-[84%]">
+      <div className="absolute bottom-17 left-0 right-14 sm:right-16 z-25 px-3 sm:px-4 flex flex-col gap-1.5">
         {/* Required Topic Chip */}
         {(clip.topic_label || clip.tags?.[0]) && (
-          <div className="self-start inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-primary-container/80 backdrop-blur-md border border-primary-fixed/25 text-[11px] leading-4 font-semibold text-primary-fixed tracking-wide">
+          <div className="self-start inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary-container/80 backdrop-blur-md border border-primary-fixed/25 text-[11px] leading-4 font-semibold text-primary-fixed tracking-wide">
             <span>
               {(clip.topic_label || clip.tags[0] || "").replace(/^#/, "")}
             </span>
@@ -1056,7 +1080,7 @@ export function SingleReelStage({
         )}
 
         {clip.arabic_ayah && (
-          <div className="self-start px-3 py-1 rounded-xl bg-black/45 backdrop-blur-md border border-white/15 flex items-center gap-2 max-w-full">
+          <div className="self-start px-2.5 py-1 rounded-xl bg-black/45 backdrop-blur-md border border-white/15 flex items-center gap-2 max-w-full">
             <span
               className="font-arabic text-sm leading-6 text-secondary-fixed truncate"
               dir="rtl"
@@ -1072,7 +1096,7 @@ export function SingleReelStage({
           </div>
         )}
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2 min-w-0">
           <Link
             href={`/creator/${targetScholarSlug}`}
             className="relative shrink-0 hover:opacity-90 transition-opacity"
@@ -1080,22 +1104,22 @@ export function SingleReelStage({
             {clip.avatar ? (
               <img
                 alt={clip.scholar}
-                className="w-10 h-10 rounded-full object-cover border border-white/40 shadow-md"
+                className="w-9 h-9 sm:w-10 sm:h-10 rounded-full object-cover border border-white/40 shadow-md"
                 src={clip.avatar}
               />
             ) : (
-              <div className="w-10 h-10 rounded-full bg-primary-container text-primary-fixed border border-white/40 shadow-md flex items-center justify-center text-sm font-bold">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-primary-container text-primary-fixed border border-white/40 shadow-md flex items-center justify-center text-xs sm:text-sm font-bold">
                 {scholarInitial}
               </div>
             )}
             {clip.is_verified && (
               <div
                 title="Verified"
-                className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-secondary-container border border-black/60 flex items-center justify-center overflow-hidden"
+                className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-secondary-container border border-black/60 flex items-center justify-center overflow-hidden"
               >
                 <MaterialIcon
                   name="check"
-                  className="text-[10px] leading-none text-on-secondary-container font-bold"
+                  className="text-[9px] leading-none text-on-secondary-container font-bold"
                 />
               </div>
             )}
@@ -1103,33 +1127,32 @@ export function SingleReelStage({
 
           <Link
             href={`/creator/${targetScholarSlug}`}
-            className="flex items-center gap-2 flex-wrap min-w-0 hover:underline decoration-white/70"
+            className="flex flex-col min-w-0 flex-1 hover:underline decoration-white/70"
           >
-            <span className="text-base leading-6 text-white font-bold drop-shadow-xs truncate">
-              {clip.scholar}
-            </span>
-            {clip.is_verified && (
-              <MaterialIcon
-                name="verified"
-                filled
-                title="Verified clip"
-                className="text-secondary-container text-base drop-shadow-xs shrink-0"
-              />
-            )}
+            <div className="flex items-center gap-1 min-w-0">
+              <span className="text-sm sm:text-[15px] leading-5 text-white font-bold drop-shadow-xs truncate">
+                {clip.scholar}
+              </span>
+              {clip.is_verified && (
+                <MaterialIcon
+                  name="verified"
+                  filled
+                  title="Verified clip"
+                  className="text-secondary-container text-sm sm:text-base drop-shadow-xs shrink-0"
+                />
+              )}
+            </div>
             {clip.institute && (
-              <>
-                <span className="text-white/60 text-xs font-normal">•</span>
-                <span className="text-xs leading-4 text-white/80 truncate drop-shadow-xs">
-                  {clip.institute}
-                </span>
-              </>
+              <span className="text-[11px] leading-3.5 text-white/75 truncate drop-shadow-xs">
+                {clip.institute}
+              </span>
             )}
           </Link>
 
           {isOwnUpload ? (
             <Link
               href="/profile"
-              className="ml-1 min-h-12 px-3.5 rounded-full bg-white/15 hover:bg-white/25 text-white/90 border border-white/20 backdrop-blur-md text-sm leading-5 font-medium shrink-0 inline-flex items-center transition-colors"
+              className="h-7 sm:h-8 px-2.5 sm:px-3 rounded-full bg-white/15 hover:bg-white/25 text-white/90 border border-white/20 backdrop-blur-md text-xs leading-none font-medium shrink-0 whitespace-nowrap inline-flex items-center transition-colors"
             >
               You
             </Link>
@@ -1145,11 +1168,11 @@ export function SingleReelStage({
                 setIsFollowing(!prevFollowing);
                 followMutation.mutate({ prevFollowing });
               }}
-              className="ml-1 min-h-12 px-4 rounded-full bg-primary-container/80 hover:bg-primary-container text-primary-fixed border border-primary-fixed/30 backdrop-blur-md text-sm leading-5 font-semibold tracking-wide active:scale-95 transition-all shrink-0 flex items-center gap-1 shadow-2xs cursor-pointer"
+              className="h-7 sm:h-8 px-2.5 sm:px-3 rounded-full bg-primary-container/85 hover:bg-primary-container text-primary-fixed border border-primary-fixed/30 backdrop-blur-md text-xs leading-none font-semibold tracking-wide active:scale-95 transition-all shrink-0 whitespace-nowrap flex items-center gap-1 shadow-2xs cursor-pointer"
             >
               <MaterialIcon
                 name={isFollowing ? "check" : "add"}
-                className="text-base"
+                className="text-sm"
               />
               <span>{isFollowing ? "Following" : "Follow"}</span>
             </button>
@@ -1157,23 +1180,23 @@ export function SingleReelStage({
         </div>
 
         {isCaptionExpanded ? (
-          <div className="text-base leading-6 text-white/95 drop-shadow-md pr-2">
+          <div className="text-sm sm:text-[15px] leading-5 text-white/95 drop-shadow-md pr-1">
             <span>{clip.caption} </span>
             <button
               type="button"
               onClick={() => setIsCaptionExpanded(false)}
-              className="font-semibold text-white/85 hover:text-white text-sm transition-colors cursor-pointer"
+              className="font-semibold text-white/85 hover:text-white text-xs sm:text-sm transition-colors cursor-pointer"
             >
               See less
             </button>
           </div>
         ) : (
-          <div className="flex items-baseline gap-1.5 text-base leading-6 text-white/95 drop-shadow-md pr-2">
+          <div className="flex items-baseline gap-1.5 text-sm sm:text-[15px] leading-5 text-white/95 drop-shadow-md pr-1">
             <span className="truncate">{clip.caption}</span>
             <button
               type="button"
               onClick={() => setIsCaptionExpanded(true)}
-              className="font-semibold text-white/85 hover:text-white shrink-0 text-sm transition-colors cursor-pointer"
+              className="font-semibold text-white/85 hover:text-white shrink-0 text-xs sm:text-sm transition-colors cursor-pointer"
             >
               See more
             </button>
@@ -1181,20 +1204,22 @@ export function SingleReelStage({
         )}
       </div>
 
-      {/* Accurate Scrubber Timeline Progress Bar */}
+      {/* Sleek Scrubber Timeline Progress Bar (thin visible track with generous touch target) */}
       <div
         role="progressbar"
         aria-valuenow={Math.round(progressPercent)}
         aria-valuemin={0}
         aria-valuemax={100}
         onClick={handleSeekBarClick}
-        className="absolute bottom-20 inset-x-0 h-1.5 bg-white/25 z-30 cursor-pointer group"
+        className="absolute bottom-14 inset-x-0 pt-3 z-30 cursor-pointer group"
       >
-        <div
-          className="h-full bg-secondary-container relative transition-none"
-          style={{ width: `${progressPercent}%` }}
-        >
-          <span className="absolute right-0 -top-1 w-3.5 h-3.5 rounded-full bg-secondary-container shadow-[0_0_8px_rgba(254,206,101,0.95)] scale-90 group-hover:scale-110 transition-transform" />
+        <div className="w-full h-[2px] group-hover:h-[3px] bg-white/25 transition-all">
+          <div
+            className="h-full bg-secondary-container relative transition-none"
+            style={{ width: `${progressPercent}%` }}
+          >
+            <span className="absolute right-0 top-1/2 -translate-y-1/2 w-2 h-2 rounded-full bg-secondary-container shadow-[0_0_6px_rgba(254,206,101,0.85)] opacity-85 group-hover:scale-125 group-hover:opacity-100 transition-transform" />
+          </div>
         </div>
       </div>
     </div>
@@ -1257,7 +1282,7 @@ export function HomeFeedView({
     useState<BackendFeedClip | null>(null);
   const [guestWatchedSlots, setGuestWatchedSlots] = useState<number[]>([]);
   const [liveWatchedToday, setLiveWatchedToday] = useState<number | null>(null);
-  const [isMuted, setIsMuted] = useState(true);
+  const [isMuted, setIsMuted] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const isOffline = useSyncExternalStore(
     subscribeOnlineStatus,

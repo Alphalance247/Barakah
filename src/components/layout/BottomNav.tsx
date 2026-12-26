@@ -35,14 +35,14 @@ export function BottomNav({
     <nav
       className={
         isDark
-          ? "fixed bottom-0 inset-x-0 z-50 bg-black/60 backdrop-blur-xl border-t border-white/10"
-          : "fixed bottom-0 inset-x-0 z-50 bg-surface-container-lowest/90 backdrop-blur-xl shadow-[0_-4px_24px_rgba(15,92,77,0.06)]"
+          ? "fixed bottom-0 inset-x-0 z-50 bg-black/70 backdrop-blur-xl border-t border-white/10 pb-[env(safe-area-inset-bottom)]"
+          : "fixed bottom-0 inset-x-0 z-50 bg-surface-container-lowest/92 backdrop-blur-xl shadow-[0_-4px_20px_rgba(15,92,77,0.06)] pb-[env(safe-area-inset-bottom)]"
       }
     >
-      <div className="relative flex justify-around items-center h-20 px-1 max-w-120 mx-auto">
+      <div className="relative flex justify-around items-center h-14 px-1 max-w-120 mx-auto">
         <Link
           href="/feed"
-          className={`flex flex-col items-center justify-center min-w-14 min-h-12 transition-colors ${
+          className={`flex flex-col items-center justify-center min-w-12 h-full transition-colors ${
             currentTab === "home"
               ? isDark
                 ? "text-primary-fixed font-semibold"
@@ -55,16 +55,16 @@ export function BottomNav({
           <MaterialIcon
             name="home"
             filled={currentTab === "home"}
-            className="text-2xl"
+            className="text-[22px]"
           />
-          <span className="text-xs leading-4 tracking-[0.02em] mt-1">
+          <span className="text-[10px] leading-3 tracking-[0.02em] mt-0.5">
             Home
           </span>
         </Link>
 
         <Link
           href="/library"
-          className={`flex flex-col items-center justify-center min-w-14 min-h-12 transition-colors ${
+          className={`flex flex-col items-center justify-center min-w-12 h-full transition-colors ${
             currentTab === "library"
               ? isDark
                 ? "text-primary-fixed font-semibold"
@@ -77,34 +77,30 @@ export function BottomNav({
           <MaterialIcon
             name="explore"
             filled={currentTab === "library"}
-            className="text-2xl"
+            className="text-[22px]"
           />
-          <span className="text-xs leading-4 tracking-[0.02em] mt-1">
+          <span className="text-[10px] leading-3 tracking-[0.02em] mt-0.5">
             Library
           </span>
         </Link>
 
-        <div
-          className={`relative ${
-            isDark ? "-top-2" : "-top-3"
-          } flex flex-col items-center justify-center`}
-        >
+        <div className="relative flex flex-col items-center justify-center">
           <Link
             aria-label="Submit Reflection"
             href="/submit"
             className={
               isDark
-                ? "w-12 h-12 rounded-full bg-primary-container border border-primary-fixed/30 text-white flex items-center justify-center shadow-[0_6px_20px_rgba(15,92,77,0.5)] hover:scale-105 active:scale-95 transition-all"
-                : "w-12 h-12 rounded-full bg-primary-container text-on-primary flex items-center justify-center shadow-[0_6px_20px_rgba(15,92,77,0.35)] hover:scale-105 active:scale-95 transition-all"
+                ? "w-10 h-10 rounded-full bg-primary-container border border-primary-fixed/30 text-white flex items-center justify-center shadow-[0_4px_14px_rgba(15,92,77,0.45)] hover:scale-105 active:scale-95 transition-all"
+                : "w-10 h-10 rounded-full bg-primary-container text-on-primary flex items-center justify-center shadow-[0_4px_14px_rgba(15,92,77,0.3)] hover:scale-105 active:scale-95 transition-all"
             }
           >
-            <MaterialIcon name="add" className="text-[26px]" />
+            <MaterialIcon name="add" className="text-[22px]" />
           </Link>
         </div>
 
         <Link
           href="/saved"
-          className={`flex flex-col items-center justify-center min-w-14 min-h-12 transition-colors ${
+          className={`flex flex-col items-center justify-center min-w-12 h-full transition-colors ${
             currentTab === "saved"
               ? isDark
                 ? "text-primary-fixed font-semibold"
@@ -117,16 +113,16 @@ export function BottomNav({
           <MaterialIcon
             name="bookmark"
             filled={currentTab === "saved"}
-            className="text-2xl"
+            className="text-[22px]"
           />
-          <span className="text-xs leading-4 tracking-[0.02em] mt-1">
+          <span className="text-[10px] leading-3 tracking-[0.02em] mt-0.5">
             Saved
           </span>
         </Link>
 
         <Link
           href="/profile"
-          className={`flex flex-col items-center justify-center min-w-14 min-h-12 transition-colors ${
+          className={`flex flex-col items-center justify-center min-w-12 h-full transition-colors ${
             currentTab === "profile"
               ? isDark
                 ? "text-primary-fixed font-semibold"
@@ -139,9 +135,9 @@ export function BottomNav({
           <MaterialIcon
             name="person"
             filled={currentTab === "profile"}
-            className="text-2xl"
+            className="text-[22px]"
           />
-          <span className="text-xs leading-4 tracking-[0.02em] mt-1">
+          <span className="text-[10px] leading-3 tracking-[0.02em] mt-0.5">
             Profile
           </span>
         </Link>
