@@ -1,9 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { resolveCreatorSlug } from "@/components/profile";
 import { MaterialIcon } from "@/components/common/MaterialIcon";
 import {
@@ -60,7 +64,13 @@ export interface LibraryApiResponse {
   curated_and_verified: boolean;
   popular_clips: LibraryPopularClip[];
   explore_clips: LibraryExploreClip[];
+  has_more?: boolean;
+  next_offset?: number | null;
+  browse_cap?: number;
+  capped_for_mindful_browse?: boolean;
 }
+
+const LIBRARY_PAGE_SIZE = 6;
 
 export type LibraryFilterId =
   | "all"
@@ -99,27 +109,72 @@ export function LibraryView({ initialTopic }: LibraryViewProps = {}) {
       : "";
 
   const [searchQuery, setSearchQuery] = useState(initialQueryFromTopic);
+  const [debouncedQuery, setDebouncedQuery] = useState(initialQueryFromTopic);
   const [activeFilter, setActiveFilter] =
     useState<LibraryFilterId>(matchedFilter);
+  const [refreshSeed, setRefreshSeed] = useState<number | undefined>(undefined);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const exploreSectionRef = useRef<HTMLElement | null>(null);
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedQuery(searchQuery.trim());
+    }, 260);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
   const triggerToast = (msg: string) => {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(null), 2400);
   };
 
-  // Live TanStack Query + Axios fetch against Django `/api/v1/library`
-  const libraryQuery = useQuery({
-    queryKey: ["library-catalog", searchQuery.trim(), activeFilter],
-    queryFn: async () =>
+  // Paginated 6-by-6 TanStack Query against Django `/api/v1/library`
+  const libraryQuery = useInfiniteQuery<LibraryApiResponse>({
+    queryKey: [
+      "library-catalog",
+      debouncedQuery,
+      activeFilter,
+      refreshSeed ?? 0,
+    ],
+    initialPageParam: 0,
+    queryFn: async ({ pageParam }) =>
       apiRequest<LibraryApiResponse>("/library", {
         method: "GET",
         params: {
-          q: searchQuery.trim(),
+          q: debouncedQuery,
           topic: activeFilter,
+          limit: LIBRARY_PAGE_SIZE,
+          offset: typeof pageParam === "number" ? pageParam : 0,
+          refresh_seed: refreshSeed,
         },
       }),
+    getNextPageParam: (lastPage) =>
+      lastPage.has_more && typeof lastPage.next_offset === "number"
+        ? lastPage.next_offset
+        : undefined,
+    staleTime: 2 * 60 * 1000,
   });
+
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = libraryQuery;
+
+  // Auto-load next 6 clips smoothly as the user scrolls near the bottom of the grid
+  useEffect(() => {
+    const sentinel = loadMoreRef.current;
+    if (!sentinel || !hasNextPage || isFetchingNextPage) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          void fetchNextPage();
+        }
+      },
+      { rootMargin: "220px" }
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
 
   // Live Bookmark / Save mutation against Django `/api/v1/library/clips/{clip_id}/bookmark`
   const bookmarkMutation = useMutation({
@@ -151,8 +206,32 @@ export function LibraryView({ initialTopic }: LibraryViewProps = {}) {
     bookmarkMutation.mutate(clipId);
   };
 
-  const popularClips = libraryQuery.data?.popular_clips ?? [];
-  const exploreClips = libraryQuery.data?.explore_clips ?? [];
+  const pages = libraryQuery.data?.pages ?? [];
+  const firstPage = pages[0];
+  const lastPage = pages[pages.length - 1];
+  const popularClips = firstPage?.popular_clips ?? [];
+
+  const exploreClips: LibraryExploreClip[] = [];
+  const seenExploreIds = new Set<string>();
+  for (const page of pages) {
+    for (const item of page.explore_clips) {
+      if (!seenExploreIds.has(item.id)) {
+        seenExploreIds.add(item.id);
+        exploreClips.push(item);
+      }
+    }
+  }
+
+  const totalExploreCount =
+    lastPage?.total_explore_count ?? firstPage?.total_explore_count ?? 0;
+  const browseCap = lastPage?.browse_cap ?? 30;
+  const cappedForMindfulBrowse = Boolean(lastPage?.capped_for_mindful_browse);
+
+  const handleRefreshLibrarySet = () => {
+    setRefreshSeed(Date.now());
+    exploreSectionRef.current?.scrollIntoView({ behavior: "smooth" });
+    triggerToast("Loading a fresh set of reflections");
+  };
 
   return (
     <div className="flex flex-col w-full">
@@ -191,8 +270,12 @@ export function LibraryView({ initialTopic }: LibraryViewProps = {}) {
             <MaterialIcon name="search" className="text-xl" />
           </div>
           <input
+            ref={searchInputRef}
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setRefreshSeed(undefined);
+            }}
             className="w-full h-12 pl-11 pr-12 bg-surface-container-lowest text-on-surface placeholder:text-outline text-base leading-6 rounded-full shadow-[0_4px_20px_-2px_rgba(27,42,38,0.04)] focus:outline-none focus:shadow-[0_8px_24px_-4px_rgba(15,92,77,0.12)] transition-all"
             placeholder="Search by title, speaker, or topic..."
             type="text"
@@ -220,7 +303,10 @@ export function LibraryView({ initialTopic }: LibraryViewProps = {}) {
             return (
               <button
                 key={chip.id}
-                onClick={() => setActiveFilter(chip.id)}
+                onClick={() => {
+                  setActiveFilter(chip.id);
+                  setRefreshSeed(undefined);
+                }}
                 className={`shrink-0 px-4 min-h-12 rounded-full text-sm leading-5 flex items-center justify-center transition-all cursor-pointer ${
                   isActive
                     ? "bg-surface-container-high text-primary-dark font-semibold shadow-2xs"
@@ -299,7 +385,15 @@ export function LibraryView({ initialTopic }: LibraryViewProps = {}) {
                     }`}
                     className="relative w-full h-67.5 rounded-lg overflow-hidden bg-black block group"
                   >
-                    {clip.video_url ? (
+                    {clip.image_url ? (
+                      <img
+                        loading="lazy"
+                        decoding="async"
+                        alt={clip.title}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        src={clip.image_url}
+                      />
+                    ) : clip.video_url ? (
                       <video
                         src={resolveCdnMediaUrl(clip.video_url)}
                         preload="metadata"
@@ -315,11 +409,9 @@ export function LibraryView({ initialTopic }: LibraryViewProps = {}) {
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                       />
                     ) : (
-                      <img
-                        alt={clip.title}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                        src={clip.image_url}
-                      />
+                      <div className="w-full h-full bg-surface-container flex items-center justify-center text-on-surface-variant">
+                        <MaterialIcon name="play_circle" className="text-3xl" />
+                      </div>
                     )}
                     <div className="absolute inset-0 bg-linear-to-t from-primary-dark/90 via-primary-dark/20 to-transparent" />
                     {/* Views badge top-left */}
@@ -386,8 +478,8 @@ export function LibraryView({ initialTopic }: LibraryViewProps = {}) {
         )}
       </section>
 
-      {/* Explore Short Clips (3-Column 9:16 Reels Grid from Stitch) */}
-      <section className="mt-6 mb-4">
+      {/* Explore Short Clips (3-Column 9:16 Reels Grid — loaded 6 by 6 for instant speed) */}
+      <section ref={exploreSectionRef} className="mt-6 mb-4">
         <div className="px-4 flex items-center justify-between mb-2">
           <div className="flex items-center gap-2">
             <span className="text-lg leading-6 text-on-surface font-semibold">
@@ -421,6 +513,7 @@ export function LibraryView({ initialTopic }: LibraryViewProps = {}) {
             />
           </div>
         ) : (
+          <>
           <div className="grid grid-cols-3 gap-1 px-1">
             {exploreClips.map((reel) => (
               <div
@@ -437,7 +530,15 @@ export function LibraryView({ initialTopic }: LibraryViewProps = {}) {
                   }`}
                   className="block w-full h-full active:scale-[0.98] transition-transform"
                 >
-                  {reel.video_url ? (
+                  {reel.image_url ? (
+                    <img
+                      loading="lazy"
+                      decoding="async"
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      alt={reel.alt}
+                      src={reel.image_url}
+                    />
+                  ) : reel.video_url ? (
                     <video
                       src={resolveCdnMediaUrl(reel.video_url)}
                       preload="metadata"
@@ -453,11 +554,9 @@ export function LibraryView({ initialTopic }: LibraryViewProps = {}) {
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                     />
                   ) : (
-                    <img
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                      alt={reel.alt}
-                      src={reel.image_url}
-                    />
+                    <div className="w-full h-full bg-surface-container flex items-center justify-center text-on-surface-variant">
+                      <MaterialIcon name="play_circle" className="text-3xl" />
+                    </div>
                   )}
                   <div className="absolute inset-0 bg-linear-to-t from-primary-dark/85 via-transparent to-black/25" />
                   <div className="absolute top-2 right-2 text-on-primary flex items-center gap-0.5 text-[10px] font-semibold bg-primary-dark/60 backdrop-blur-xs px-1.5 py-0.5 rounded-full">
@@ -504,6 +603,67 @@ export function LibraryView({ initialTopic }: LibraryViewProps = {}) {
               </div>
             ))}
           </div>
+
+          {/* Infinite scroll sentinel + explicit Load 6 More / Mindful Browse Cap footer */}
+          <div ref={loadMoreRef} className="px-4 pt-4 pb-2 flex flex-col items-center gap-3">
+            {isFetchingNextPage ? (
+              <div className="flex items-center gap-2 text-xs text-on-surface-variant font-medium py-2">
+                <span className="w-4 h-4 rounded-full border-2 border-primary-dark/20 border-t-primary-dark animate-spin" />
+                <span>Loading 6 more reflections...</span>
+              </div>
+            ) : hasNextPage ? (
+              <button
+                type="button"
+                onClick={() => void fetchNextPage()}
+                className="min-h-12 px-5 rounded-3xl bg-surface-container text-primary-dark text-sm font-semibold flex items-center gap-2 hover:bg-surface-container-high active:scale-95 transition-all cursor-pointer"
+              >
+                <MaterialIcon name="expand_more" className="text-lg" />
+                <span>Load 6 more clips</span>
+              </button>
+            ) : cappedForMindfulBrowse ? (
+              <div className="w-full bg-surface-container-lowest rounded-2xl p-4 border border-surface-container-high/70 shadow-2xs text-center flex flex-col items-center gap-2.5">
+                <div className="w-10 h-10 rounded-full bg-surface-container text-primary-dark flex items-center justify-center">
+                  <MaterialIcon name="spa" className="text-xl" />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <h3 className="text-base leading-6 font-semibold text-on-surface">
+                    Showing {exploreClips.length} curated reflections
+                  </h3>
+                  <p className="text-sm leading-5 text-on-surface-variant max-w-xs mx-auto">
+                    To keep discovery calm and fast, Library shows up to{" "}
+                    {browseCap} clips at a time (out of {totalExploreCount}{" "}
+                    verified). Search or pick a topic for something specific, or
+                    refresh for a new set.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={handleRefreshLibrarySet}
+                    className="min-h-12 px-5 rounded-3xl bg-primary-container text-on-primary text-sm font-semibold flex items-center gap-1.5 hover:bg-primary-dark active:scale-95 transition-all cursor-pointer"
+                  >
+                    <MaterialIcon name="refresh" className="text-lg" />
+                    <span>Refresh for new clips</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      searchInputRef.current?.scrollIntoView({
+                        behavior: "smooth",
+                        block: "center",
+                      });
+                      searchInputRef.current?.focus();
+                    }}
+                    className="min-h-12 px-4 rounded-3xl bg-surface-container text-primary-dark text-sm font-semibold flex items-center gap-1.5 hover:bg-surface-container-high active:scale-95 transition-all cursor-pointer"
+                  >
+                    <MaterialIcon name="search" className="text-lg" />
+                    <span>Search Library</span>
+                  </button>
+                </div>
+              </div>
+            ) : null}
+          </div>
+          </>
         )}
       </section>
     </div>

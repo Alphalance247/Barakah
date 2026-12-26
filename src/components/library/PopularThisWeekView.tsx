@@ -1,9 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { BottomNav } from "@/components/layout/BottomNav";
 import { MaterialIcon } from "@/components/common/MaterialIcon";
 import { UserAvatarButton } from "@/components/common/UserAvatarButton";
@@ -42,7 +46,11 @@ export interface PopularThisWeekResponse {
   period_label: string;
   verified_authentic: boolean;
   clips: PopularThisWeekClip[];
+  has_more?: boolean;
+  next_offset?: number | null;
 }
+
+const POPULAR_PAGE_SIZE = 6;
 
 export type PopularFilterId =
   | "all"
@@ -66,23 +74,49 @@ export function PopularThisWeekView() {
   const [activeFilter, setActiveFilter] = useState<PopularFilterId>("all");
   const [sortBy, setSortBy] = useState<"most_saved" | "latest">("most_saved");
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
 
   const triggerToast = (msg: string) => {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(null), 2400);
   };
 
-  const popularQuery = useQuery<PopularThisWeekResponse>({
+  const popularQuery = useInfiniteQuery<PopularThisWeekResponse>({
     queryKey: ["library-popular", activeFilter, sortBy],
-    queryFn: () =>
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) =>
       apiRequest<PopularThisWeekResponse>("/library/popular", {
         method: "GET",
         params: {
           category: activeFilter,
           sort_by: sortBy,
+          limit: POPULAR_PAGE_SIZE,
+          offset: typeof pageParam === "number" ? pageParam : 0,
         },
       }),
+    getNextPageParam: (lastPage) =>
+      lastPage.has_more && typeof lastPage.next_offset === "number"
+        ? lastPage.next_offset
+        : undefined,
+    staleTime: 2 * 60 * 1000,
   });
+
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = popularQuery;
+
+  useEffect(() => {
+    const sentinel = loadMoreRef.current;
+    if (!sentinel || !hasNextPage || isFetchingNextPage) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          void fetchNextPage();
+        }
+      },
+      { rootMargin: "220px" }
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
 
   const bookmarkMutation = useMutation({
     mutationFn: (clipId: string) =>
@@ -136,7 +170,18 @@ export function PopularThisWeekView() {
     }
   };
 
-  const clips = popularQuery.data?.clips ?? [];
+  const pages = popularQuery.data?.pages ?? [];
+  const firstPage = pages[0];
+  const clips: PopularThisWeekClip[] = [];
+  const seenClipIds = new Set<string>();
+  for (const page of pages) {
+    for (const c of page.clips) {
+      if (!seenClipIds.has(c.id)) {
+        seenClipIds.add(c.id);
+        clips.push(c);
+      }
+    }
+  }
 
   return (
     <div className="min-h-screen flex flex-col bg-surface text-on-surface">
@@ -190,7 +235,7 @@ export function PopularThisWeekView() {
                 <div className="flex flex-col gap-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container text-[11px] leading-3.5 font-semibold">
-                      {popularQuery.data?.period_label ?? "Past 7 Days"}
+                      {firstPage?.period_label ?? "Past 7 Days"}
                     </span>
                     <span className="text-[11px] leading-3.5 font-medium text-on-surface-variant">
                       Verified Authentic
@@ -303,7 +348,15 @@ export function PopularThisWeekView() {
                         }&sort_by=${sortBy}`}
                         className="block w-full h-full"
                       >
-                        {clip.video_url ? (
+                        {clip.image_url ? (
+                          <img
+                            loading="lazy"
+                            decoding="async"
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                            alt={clip.title}
+                            src={clip.image_url}
+                          />
+                        ) : clip.video_url ? (
                           <video
                             src={resolveCdnMediaUrl(clip.video_url)}
                             preload="metadata"
@@ -319,11 +372,9 @@ export function PopularThisWeekView() {
                             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                           />
                         ) : (
-                          <img
-                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                            alt={clip.title}
-                            src={clip.image_url}
-                          />
+                          <div className="w-full h-full bg-surface-container flex items-center justify-center text-on-surface-variant">
+                            <MaterialIcon name="play_circle" className="text-3xl" />
+                          </div>
                         )}
                         <div className="absolute inset-0 bg-linear-to-t from-primary-dark/80 via-primary-dark/15 to-transparent pointer-events-none" />
                       </Link>
@@ -395,6 +446,25 @@ export function PopularThisWeekView() {
                 ))}
               </div>
             )}
+
+          {/* Infinite scroll sentinel & Load 6 more button */}
+          <div ref={loadMoreRef} className="px-4 pt-4 flex items-center justify-center">
+            {isFetchingNextPage ? (
+              <div className="flex items-center gap-2 text-xs text-on-surface-variant font-medium py-2">
+                <span className="w-4 h-4 rounded-full border-2 border-primary-dark/20 border-t-primary-dark animate-spin" />
+                <span>Loading 6 more...</span>
+              </div>
+            ) : hasNextPage ? (
+              <button
+                type="button"
+                onClick={() => void fetchNextPage()}
+                className="min-h-12 px-5 rounded-3xl bg-surface-container text-primary-dark text-sm font-semibold flex items-center gap-2 hover:bg-surface-container-high active:scale-95 transition-all cursor-pointer"
+              >
+                <MaterialIcon name="expand_more" className="text-lg" />
+                <span>Load 6 more clips</span>
+              </button>
+            ) : null}
+          </div>
 
           {/* Footer Verification Guarantee */}
           <div className="px-4 pt-6 pb-4 flex items-center justify-center gap-1.5 text-on-surface-variant">
