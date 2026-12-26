@@ -1,9 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { BottomNav } from "@/components/layout/BottomNav";
 import { MaterialIcon } from "@/components/common/MaterialIcon";
 import { UserAvatarButton } from "@/components/common/UserAvatarButton";
@@ -55,7 +59,12 @@ export interface PublicCreatorApiResponse {
   is_following: boolean;
   alerts_on: boolean;
   items: CreatorMediaItem[];
+  total_filtered_count?: number;
+  has_more?: boolean;
+  next_offset?: number | null;
 }
+
+const CREATOR_PAGE_SIZE = 5;
 
 export function resolveCreatorSlug(nameOrSlug?: string): string {
   if (!nameOrSlug) return "";
@@ -106,23 +115,38 @@ export function PublicProfileView({ handle }: PublicProfileViewProps) {
     setTimeout(() => setToastMsg(null), 2600);
   };
 
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
+
   if (slug !== syncedSlug) {
     setSyncedSlug(slug);
     setInitializedTabSlug(null);
     setActiveTopic("All Topics");
   }
 
-  // Live creator profile fetch against Django `/api/v1/profiles/creators/{slug}`
-  const creatorQuery = useQuery<PublicCreatorApiResponse>({
-    queryKey: ["public-creator", slug],
-    queryFn: () =>
+  // Paginated creator profile fetch (5 videos per request, infinite scroll as user scrolls down)
+  const creatorQuery = useInfiniteQuery<PublicCreatorApiResponse>({
+    queryKey: ["public-creator", slug, activeCategoryTab, activeTopic],
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) =>
       apiRequest<PublicCreatorApiResponse>(`/profiles/creators/${slug}`, {
         method: "GET",
+        params: {
+          tab: activeCategoryTab,
+          topic: activeTopic === "All Topics" ? "" : activeTopic,
+          offset: typeof pageParam === "number" ? pageParam : 0,
+          limit: CREATOR_PAGE_SIZE,
+        },
       }),
+    getNextPageParam: (lastPage) =>
+      lastPage.has_more && typeof lastPage.next_offset === "number"
+        ? lastPage.next_offset
+        : undefined,
+    staleTime: 2 * 60 * 1000,
   });
 
-  if (creatorQuery.data && creatorQuery.data !== syncedCreatorData) {
-    const data = creatorQuery.data;
+  const firstPageData = creatorQuery.data?.pages[0];
+  if (firstPageData && firstPageData !== syncedCreatorData) {
+    const data = firstPageData;
     setSyncedCreatorData(data);
     setIsFollowing(data.is_following);
     setAlertsOn(data.alerts_on);
@@ -143,6 +167,24 @@ export function PublicProfileView({ handle }: PublicProfileViewProps) {
       }
     }
   }
+
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = creatorQuery;
+
+  // Automatically fetch the next 5 videos when the user scrolls near the bottom of the grid
+  useEffect(() => {
+    const sentinel = loadMoreRef.current;
+    if (!sentinel || !hasNextPage || isFetchingNextPage) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          void fetchNextPage();
+        }
+      },
+      { rootMargin: "240px" }
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
 
   const followMutation = useMutation({
     mutationFn: (action: "toggle_follow" | "toggle_alerts") =>
@@ -181,7 +223,7 @@ export function PublicProfileView({ handle }: PublicProfileViewProps) {
     if (typeof navigator !== "undefined" && navigator.share) {
       try {
         await navigator.share({
-          title: `${creatorQuery.data?.name || slug} on Barakah`,
+          title: `${(firstPageData ?? syncedCreatorData)?.name || slug} on Barakah`,
           url: shareUrl,
         });
         return;
@@ -195,15 +237,19 @@ export function PublicProfileView({ handle }: PublicProfileViewProps) {
     }
   };
 
-  const creator = creatorQuery.data;
-  const allItems = creator?.items ?? [];
-  const filteredItems = allItems.filter((item) => {
-    const matchesTab =
-      activeCategoryTab === "all" || item.format_tab === activeCategoryTab;
-    const matchesTopic =
-      activeTopic === "All Topics" || item.topic_tag === activeTopic;
-    return matchesTab && matchesTopic;
-  });
+  const creator =
+    firstPageData ??
+    (syncedCreatorData?.slug === slug ? syncedCreatorData : undefined);
+  const filteredItems: CreatorMediaItem[] = [];
+  const seenItemIds = new Set<string>();
+  for (const page of creatorQuery.data?.pages ?? []) {
+    for (const item of page.items) {
+      if (!seenItemIds.has(item.id)) {
+        seenItemIds.add(item.id);
+        filteredItems.push(item);
+      }
+    }
+  }
 
   const creatorInitial =
     (creator?.name || slug).trim().charAt(0).toUpperCase() || "B";
@@ -272,7 +318,7 @@ export function PublicProfileView({ handle }: PublicProfileViewProps) {
             </button>
           </div>
 
-          {creatorQuery.isLoading && (
+          {creatorQuery.isLoading && !creator && (
             <div className="px-4 pt-2 flex flex-col gap-4">
               <div className="h-52 rounded-xl bg-surface-container-low animate-pulse" />
               <CardSkeletonGrid count={4} columns={2} aspect="reel" />
@@ -626,8 +672,12 @@ export function PublicProfileView({ handle }: PublicProfileViewProps) {
                   </div>
                 )}
 
-                {/* 2-Column Live Media Grid or Truthful Empty State */}
-                {filteredItems.length === 0 ? (
+                {/* 2-Column Live Media Grid (5 per page infinite scroll) or Truthful Empty State */}
+                {creatorQuery.isLoading ? (
+                  <div className="px-4 mt-2.5">
+                    <CardSkeletonGrid count={4} columns={2} aspect="reel" />
+                  </div>
+                ) : filteredItems.length === 0 ? (
                   <div className="px-4 pt-4">
                     <EmptyState
                       icon={
@@ -670,7 +720,8 @@ export function PublicProfileView({ handle }: PublicProfileViewProps) {
                     />
                   </div>
                 ) : (
-                  <div className="px-4 mt-2.5 grid grid-cols-2 gap-2.5">
+                  <div className="px-4 mt-2.5 flex flex-col gap-3">
+                    <div className="grid grid-cols-2 gap-2.5">
                     {filteredItems.map((card) => {
                       const watchHref = `/creator/${creator.slug}/watch?clip=${card.id}&tab=${activeCategoryTab}${
                         activeTopic !== "All Topics"
@@ -684,7 +735,15 @@ export function PublicProfileView({ handle }: PublicProfileViewProps) {
                           className="bg-surface-container-lowest rounded-xl overflow-hidden shadow-2xs flex flex-col group cursor-pointer active:scale-[0.98] transition-transform"
                         >
                           <div className="relative w-full aspect-9/13 bg-black overflow-hidden">
-                            {card.video_url ? (
+                            {card.image_url ? (
+                              <img
+                                loading="lazy"
+                                decoding="async"
+                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                alt={card.title}
+                                src={card.image_url}
+                              />
+                            ) : card.video_url ? (
                               <video
                                 src={resolveCdnMediaUrl(card.video_url)}
                                 preload="metadata"
@@ -698,12 +757,6 @@ export function PublicProfileView({ handle }: PublicProfileViewProps) {
                                   e.currentTarget.currentTime = 0;
                                 }}
                                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                              />
-                            ) : card.image_url ? (
-                              <img
-                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                                alt={card.title}
-                                src={card.image_url}
                               />
                             ) : (
                               <div className="w-full h-full bg-surface-container flex items-center justify-center p-4 text-center">
@@ -746,6 +799,17 @@ export function PublicProfileView({ handle }: PublicProfileViewProps) {
                         </Link>
                       );
                     })}
+                    </div>
+
+                    {/* Infinite scroll sentinel & subtle loading indicator */}
+                    <div ref={loadMoreRef} className="w-full py-2 flex items-center justify-center">
+                      {isFetchingNextPage && (
+                        <div className="flex items-center gap-2 text-xs text-on-surface-variant font-medium">
+                          <span className="w-4 h-4 rounded-full border-2 border-primary-dark/20 border-t-primary-dark animate-spin" />
+                          <span>Loading more uploads...</span>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 )}
               </div>

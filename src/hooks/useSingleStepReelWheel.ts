@@ -17,12 +17,12 @@ interface UseSingleStepReelWheelOptions {
   onTopPullTrigger?: () => void;
 }
 
-const WHEEL_STEP_THRESHOLD_PX = 24;
-const WHEEL_MIN_COOLDOWN_MS = 380;
-const WHEEL_QUIET_GAP_MS = 180;
-const WHEEL_IDLE_RESET_MS = 140;
-const SNAP_ANIMATION_MS = 230;
-const TOUCH_AXIS_LOCK_PX = 8;
+const WHEEL_STEP_THRESHOLD_PX = 20;
+const WHEEL_MIN_COOLDOWN_MS = 220;
+const WHEEL_QUIET_GAP_MS = 120;
+const WHEEL_IDLE_RESET_MS = 120;
+const SNAP_ANIMATION_MS = 155;
+const TOUCH_AXIS_LOCK_PX = 6;
 
 function easeOutCubic(t: number): number {
   return 1 - Math.pow(1 - t, 3);
@@ -381,10 +381,10 @@ export function useSingleStepReelWheel({
       const elapsed = Math.max(1, Date.now() - touchStartTime);
       const velocity = Math.abs(dragDistance) / elapsed; // px/ms
 
-      const distanceThreshold = Math.min(68, cardHeight * 0.13);
+      const distanceThreshold = Math.min(54, cardHeight * 0.1);
       const shouldCommit =
         Math.abs(dragDistance) >= distanceThreshold ||
-        (Math.abs(dragDistance) >= 22 && velocity >= 0.3);
+        (Math.abs(dragDistance) >= 18 && velocity >= 0.22);
 
       let targetIndex = touchStartIndex;
       if (shouldCommit) {

@@ -1,9 +1,14 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useTheme } from "@/hooks/useTheme";
 import { BottomNav } from "@/components/layout/BottomNav";
 import { MaterialIcon } from "@/components/common/MaterialIcon";
@@ -68,7 +73,22 @@ export interface UserProfileResponse {
   lectures: ProfileMediaCard[];
   saved_items: ProfileMediaCard[];
   submissions: ProfileMediaCard[];
+  lectures_has_more?: boolean;
+  saved_has_more?: boolean;
+  submissions_has_more?: boolean;
 }
+
+interface ProfileMediaPageResponse {
+  tab: "lectures" | "saved" | "submissions";
+  items: ProfileMediaCard[];
+  offset: number;
+  limit: number;
+  total_count: number;
+  has_more: boolean;
+  next_offset: number | null;
+}
+
+const PROFILE_MEDIA_PAGE_SIZE = 5;
 
 function sanitizeAvatarUrl(url?: string | null): string {
   const trimmed = (url || "").trim();
@@ -90,6 +110,7 @@ export function ProfileView() {
   const queryClient = useQueryClient();
   const { theme, toggleTheme } = useTheme();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
 
   const [activeTab, setActiveTab] = useState<
     "lectures" | "saved" | "submissions"
@@ -150,6 +171,48 @@ export function ProfileView() {
     queryFn: () =>
       apiRequest<UserProfileResponse>("/profiles/me", { method: "GET" }),
   });
+
+  // Paginated infinite scroll (5 items per API call) for Lectures / Saved / Submissions
+  const tabItemsQuery = useInfiniteQuery<ProfileMediaPageResponse>({
+    queryKey: ["my-profile-items", activeTab],
+    initialPageParam: 0,
+    enabled: Boolean(profileQuery.data),
+    queryFn: ({ pageParam }) =>
+      apiRequest<ProfileMediaPageResponse>("/profiles/me/items", {
+        method: "GET",
+        params: {
+          tab: activeTab,
+          offset: typeof pageParam === "number" ? pageParam : 0,
+          limit: PROFILE_MEDIA_PAGE_SIZE,
+        },
+      }),
+    getNextPageParam: (lastPage) =>
+      lastPage.has_more && typeof lastPage.next_offset === "number"
+        ? lastPage.next_offset
+        : undefined,
+    staleTime: 2 * 60 * 1000,
+  });
+
+  const {
+    hasNextPage: hasMoreTabItems,
+    isFetchingNextPage: isFetchingMoreTabItems,
+    fetchNextPage: fetchNextTabItemsPage,
+  } = tabItemsQuery;
+
+  useEffect(() => {
+    const sentinel = loadMoreRef.current;
+    if (!sentinel || !hasMoreTabItems || isFetchingMoreTabItems) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          void fetchNextTabItemsPage();
+        }
+      },
+      { rootMargin: "240px" }
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [hasMoreTabItems, isFetchingMoreTabItems, fetchNextTabItemsPage]);
 
   const [syncedProfileData, setSyncedProfileData] = useState<
     UserProfileResponse | undefined
@@ -399,12 +462,28 @@ export function ProfileView() {
   const savedList = profileQuery.data?.saved_items ?? [];
   const submissionsList = profileQuery.data?.submissions ?? [];
 
-  const displayedItems =
+  const fallbackInitialItems =
     activeTab === "lectures"
       ? lecturesList
       : activeTab === "saved"
         ? savedList
         : submissionsList;
+
+  const paginatedItems: ProfileMediaCard[] = [];
+  const seenProfileItemIds = new Set<string>();
+  for (const page of tabItemsQuery.data?.pages ?? []) {
+    for (const item of page.items) {
+      if (!seenProfileItemIds.has(item.id)) {
+        seenProfileItemIds.add(item.id);
+        paginatedItems.push(item);
+      }
+    }
+  }
+
+  const displayedItems =
+    tabItemsQuery.data && tabItemsQuery.data.pages.length > 0
+      ? paginatedItems
+      : fallbackInitialItems;
 
   const followersCount = profileQuery.data?.followers_count ?? 0;
   const followingCount = profileQuery.data?.following_count ?? 0;
@@ -859,7 +938,7 @@ export function ProfileView() {
                 }`}
               >
                 <MaterialIcon name="video_library" className="text-base" />
-                <span>Lectures ({lecturesList.length})</span>
+                <span>Lectures ({uploadsCount})</span>
               </button>
               <button
                 type="button"
@@ -920,6 +999,7 @@ export function ProfileView() {
                 actionHref={activeTab === "saved" ? "/library" : "/submit"}
               />
             ) : (
+              <>
               <div className="grid grid-cols-2 gap-2 mt-1">
                 {displayedItems.map((item) => {
                   const isSubmissionCard = item.tab === "submissions";
@@ -956,7 +1036,15 @@ export function ProfileView() {
                         </div>
                       ) : (
                         <div className="relative w-full h-32 bg-black">
-                          {item.video_url ? (
+                          {item.image_url ? (
+                            <img
+                              loading="lazy"
+                              decoding="async"
+                              alt={item.alt ?? item.title}
+                              className="w-full h-full object-cover"
+                              src={item.image_url}
+                            />
+                          ) : item.video_url ? (
                             <video
                               src={resolveCdnMediaUrl(item.video_url)}
                               preload="metadata"
@@ -972,11 +1060,9 @@ export function ProfileView() {
                               className="w-full h-full object-cover"
                             />
                           ) : (
-                            <img
-                              alt={item.alt ?? item.title}
-                              className="w-full h-full object-cover"
-                              src={item.image_url}
-                            />
+                            <div className="w-full h-full bg-surface-container flex items-center justify-center text-on-surface-variant">
+                              <MaterialIcon name="play_circle" className="text-3xl" />
+                            </div>
                           )}
                           <div className="absolute inset-0 bg-linear-to-t from-black/60 via-transparent to-transparent" />
                           {item.top_badge_variant === "verified" ? (
@@ -1060,6 +1146,15 @@ export function ProfileView() {
                   );
                 })}
               </div>
+              <div ref={loadMoreRef} className="w-full py-2 flex items-center justify-center">
+                {isFetchingMoreTabItems && (
+                  <div className="flex items-center gap-2 text-xs text-on-surface-variant font-medium">
+                    <span className="w-4 h-4 rounded-full border-2 border-primary-dark/20 border-t-primary-dark animate-spin" />
+                    <span>Loading more...</span>
+                  </div>
+                )}
+              </div>
+              </>
             )}
           </section>
 

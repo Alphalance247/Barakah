@@ -209,7 +209,15 @@ export function CreatorWatchView({
             clip={clip}
             index={idx}
             isActive={idx === activeClipIndex}
-            shouldPreload={Math.abs(idx - activeClipIndex) <= 1}
+            shouldPreload={
+              idx === activeClipIndex || idx === activeClipIndex + 1
+            }
+            shouldMountVideo={Math.abs(idx - activeClipIndex) <= 2}
+            preloadMode={
+              idx === activeClipIndex || idx === activeClipIndex + 1
+                ? "auto"
+                : "metadata"
+            }
             isMuted={isMuted}
             isCommentsOpen={mode === "comments" && idx === activeClipIndex}
             onToggleMute={() => setIsMuted((prev) => !prev)}

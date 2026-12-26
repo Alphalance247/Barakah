@@ -180,6 +180,7 @@ export interface SingleReelStageProps {
   index: number;
   isActive: boolean;
   shouldPreload: boolean;
+  shouldMountVideo?: boolean;
   preloadMode?: "auto" | "metadata" | "none";
   isMuted: boolean;
   isCommentsOpen?: boolean;
@@ -200,6 +201,7 @@ export function SingleReelStage({
   clip,
   isActive,
   shouldPreload,
+  shouldMountVideo = true,
   preloadMode,
   isMuted,
   isCommentsOpen = false,
@@ -757,48 +759,63 @@ export function SingleReelStage({
 
   return (
     <div className="snap-start snap-always shrink-0 relative w-full h-dvh overflow-hidden bg-black select-none">
-      {/* Backend HTTP 206 Byte-Range / CDN Video Player */}
-      <video
-        ref={videoRef}
-        src={resolvedVideoSrc}
-        muted={isMuted}
-        playsInline
-        preload={preloadMode ?? (isActive || shouldPreload ? "auto" : "metadata")}
-        loop={false}
-        onLoadedData={() => setIsVideoFrameReady(true)}
-        onLoadedMetadata={handleLoadedMetadata}
-        onDurationChange={handleLoadedMetadata}
-        onWaiting={() => {
-          if (!isActive) return;
-          setStreamState(
-            typeof navigator !== "undefined" && !navigator.onLine
-              ? "network-error"
-              : "buffering"
-          );
-        }}
-        onStalled={() => {
-          if (!isActive) return;
-          setStreamState(
-            typeof navigator !== "undefined" && !navigator.onLine
-              ? "network-error"
-              : "buffering"
-          );
-        }}
-        onCanPlay={() => {
-          setIsVideoFrameReady(true);
-          setStreamState("ready");
-        }}
-        onPlaying={() => {
-          setIsVideoFrameReady(true);
-          setStreamState("ready");
-        }}
-        onError={() => setStreamState("network-error")}
-        onTimeUpdate={handleTimeUpdate}
-        onEnded={handleVideoEnded}
-        className={`absolute inset-0 w-full h-[calc(100dvh-3.5rem)] object-contain bg-black transition-opacity duration-200 ${
-          isVideoFrameReady ? "opacity-100" : "opacity-95"
-        }`}
-      />
+      {/* Windowed Video Player: only mounts live <video> within +/-2 slides so scrolling stays instant even with 100+ uploads */}
+      {shouldMountVideo ? (
+        <video
+          ref={videoRef}
+          src={resolvedVideoSrc}
+          poster={clip.poster_url || undefined}
+          muted={isMuted}
+          playsInline
+          preload={preloadMode ?? (isActive || shouldPreload ? "auto" : "metadata")}
+          loop={false}
+          onLoadedData={() => setIsVideoFrameReady(true)}
+          onLoadedMetadata={handleLoadedMetadata}
+          onDurationChange={handleLoadedMetadata}
+          onWaiting={() => {
+            if (!isActive) return;
+            setStreamState(
+              typeof navigator !== "undefined" && !navigator.onLine
+                ? "network-error"
+                : "buffering"
+            );
+          }}
+          onStalled={() => {
+            if (!isActive) return;
+            setStreamState(
+              typeof navigator !== "undefined" && !navigator.onLine
+                ? "network-error"
+                : "buffering"
+            );
+          }}
+          onCanPlay={() => {
+            setIsVideoFrameReady(true);
+            setStreamState("ready");
+          }}
+          onPlaying={() => {
+            setIsVideoFrameReady(true);
+            setStreamState("ready");
+          }}
+          onError={() => setStreamState("network-error")}
+          onTimeUpdate={handleTimeUpdate}
+          onEnded={handleVideoEnded}
+          className={`absolute inset-0 w-full h-[calc(100dvh-3.5rem)] object-contain bg-black transition-opacity duration-150 ${
+            isVideoFrameReady ? "opacity-100" : "opacity-95"
+          }`}
+        />
+      ) : (
+        <div className="absolute inset-0 w-full h-[calc(100dvh-3.5rem)] bg-black">
+          {clip.poster_url && (
+            <img
+              src={clip.poster_url}
+              alt=""
+              loading="lazy"
+              decoding="async"
+              className="w-full h-full object-contain opacity-90"
+            />
+          )}
+        </div>
+      )}
 
       {streamState !== "ready" && (
         <VideoStreamStatusOverlay
@@ -1968,9 +1985,10 @@ export function HomeFeedView({
             1;
           const isCurrentOrNext =
             idx === activeClipIndex || idx === activeClipIndex + 1;
+          const isWithinWindow = Math.abs(idx - activeClipIndex) <= 2;
           const preloadMode: "auto" | "metadata" | "none" = isCurrentOrNext
             ? "auto"
-            : Math.abs(idx - activeClipIndex) <= 2
+            : isWithinWindow
               ? "metadata"
               : "none";
           return (
@@ -1980,6 +1998,7 @@ export function HomeFeedView({
               index={idx}
               isActive={idx === activeClipIndex}
               shouldPreload={isCurrentOrNext}
+              shouldMountVideo={isWithinWindow}
               preloadMode={preloadMode}
               isMuted={isMuted}
               isCommentsOpen={mode === "comments" && idx === activeClipIndex}
