@@ -2,8 +2,9 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { MaterialIcon } from "@/components/common/MaterialIcon";
+import { UserAvatarButton } from "@/components/common/UserAvatarButton";
 import { VerificationProgressView } from "@/components/moderation";
 import { MAX_CLIP_DURATION_SECONDS } from "@/constants/barakah";
 import { apiRequest } from "@/lib/apiClient";
@@ -25,7 +26,37 @@ export interface UploadedMediaItem {
 
 const MAX_UPLOAD_BYTES = 100 * 1024 * 1024; // 100 MB (normalized to crisp 1080p MP4 on upload)
 
-const INSPIRE_TAGS = ["#Tafsir", "#MorningAdhkar", "#Patience", "#Dua"];
+const INSPIRE_TAGS = [
+  "#Tafsir",
+  "#QuranTadabbur",
+  "#MorningAdhkar",
+  "#EveningAdhkar",
+  "#Patience",
+  "#Gratitude",
+  "#Dua",
+  "#Seerah",
+  "#Sunnah",
+  "#Tawakkul",
+  "#Jummah",
+  "#Character",
+  "#Family",
+  "#SeekingKnowledge",
+];
+
+const FALLBACK_TOPIC_SUGGESTIONS = [
+  "Quran & Tafsir",
+  "Seerah",
+  "Fiqh Basics",
+  "Tazkiyah (Soul)",
+  "Hadith & Sunnah",
+  "Duas & Adhkar",
+  "Prayer (Salah)",
+  "Character (Akhlaq)",
+  "Family & Youth",
+  "Fasting & Seasons",
+  "Islamic Heritage",
+  "Modern Identity",
+];
 
 type UploadStep = "picker" | "details" | "checking";
 type PostFormat = "REEL" | "POST";
@@ -69,16 +100,9 @@ export function SubmitClipForm() {
 
   // Step 2: Details & Verification state
   const [caption, setCaption] = useState("");
-  const [topics, setTopics] = useState<string[]>([
-    "Quran Tadabbur",
-    "Spiritual Habit",
-  ]);
+  const [topics, setTopics] = useState<string[]>(["Quran & Tafsir"]);
   const [isAddingTopic, setIsAddingTopic] = useState(false);
   const [newTopicInput, setNewTopicInput] = useState("");
-  const [quranReference, setQuranReference] = useState("");
-  const [isEditingQuranRef, setIsEditingQuranRef] = useState(false);
-  const [audioTrack, setAudioTrack] = useState("");
-  const [isEditingAudio, setIsEditingAudio] = useState(false);
   const [locationName, setLocationName] = useState("");
   const [isEditingLocation, setIsEditingLocation] = useState(false);
 
@@ -87,6 +111,24 @@ export function SubmitClipForm() {
   const [aiAudioTranscription, setAiAudioTranscription] = useState(true);
   const [submittedClipId, setSubmittedClipId] = useState<string | null>(null);
   const [uploadProgressNote, setUploadProgressNote] = useState<string | null>(null);
+
+  // Live curated topics from Django `/api/v1/auth/topics` so Topic & Category stays synced with the DB
+  const topicsQuery = useQuery({
+    queryKey: ["onboarding-topics"],
+    queryFn: async () => {
+      const res = await apiRequest<{ topics: { id: string; title: string }[] }>(
+        "/auth/topics",
+        { method: "GET", silentErrorToast: true }
+      );
+      return res.topics.map((t) => t.title);
+    },
+    staleTime: 10 * 60 * 1000,
+  });
+
+  const availableTopicOptions =
+    topicsQuery.data && topicsQuery.data.length > 0
+      ? topicsQuery.data
+      : FALLBACK_TOPIC_SUGGESTIONS;
 
   const activeItem =
     mediaItems.find((item) => item.id === selectedId) ?? mediaItems[0] ?? null;
@@ -324,8 +366,8 @@ export function SubmitClipForm() {
           caption: caption.trim() || activeItem?.name || "Beneficial reminder",
           upload_ids: uploadIds,
           topics,
-          quran_reference: quranReference.trim(),
-          audio_track: audioTrack.trim(),
+          quran_reference: "",
+          audio_track: "",
           location_name: locationName.trim(),
           allow_tadabbur: allowTadabbur,
           share_global_explore: shareGlobalExplore,
@@ -345,7 +387,7 @@ export function SubmitClipForm() {
       showErrorToast(
         err instanceof Error
           ? err.message
-          : "Upload failed. Please check your file (<= 50 MB) and connection, then try again."
+          : "Upload failed. Please check your file (<= 100 MB) and connection, then try again."
       );
     },
   });
@@ -356,8 +398,6 @@ export function SubmitClipForm() {
     setSelectedId(null);
     setMultiSelectIds([]);
     setCaption("");
-    setQuranReference("");
-    setAudioTrack("");
     setLocationName("");
     setSubmittedClipId(null);
     setStep("picker");
@@ -375,35 +415,35 @@ export function SubmitClipForm() {
     return (
       <div className="bg-surface text-on-surface min-h-screen flex flex-col antialiased selection:bg-primary-dark/10">
         {/* Top Fixed Header */}
-        <header className="fixed top-0 inset-x-0 z-50 bg-surface/85 backdrop-blur-xl shadow-[0_1px_8px_rgba(0,0,0,0.03)]">
-          <div className="h-16 px-4 max-w-120 mx-auto flex items-center justify-between">
-            <div className="flex items-center gap-1">
-                <button
-                  aria-label="Cancel or Go Back"
-                  onClick={() => router.push("/feed")}
-                  className="w-12 h-12 flex items-center justify-center rounded-full text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer"
-                  type="button"
-                >
-                  <MaterialIcon name="close" className="text-2xl" />
-                </button>
-              </div>
-              <div className="flex-1 text-center">
-                <h1 className="text-lg leading-6 font-semibold text-on-surface tracking-tight truncate px-2">
-                  Media Picker
-                </h1>
-              </div>
-              <div className="flex items-center justify-end gap-1">
-                <button
-                  onClick={handleProceedToDetails}
-                  className="min-w-12 min-h-12 px-5 flex items-center justify-center rounded-full bg-primary-container text-on-primary text-base leading-6 font-semibold shadow-2xs hover:bg-primary-dark transition-colors cursor-pointer"
-                  type="button"
-                >
-                  <span>Share</span>
-                </button>
-              <div className="w-8 h-8 rounded-full bg-primary-dark flex items-center justify-center shrink-0">
-                <MaterialIcon name="person" className="text-on-primary text-lg" />
-              </div>
+        <header className="fixed top-0 inset-x-0 z-50 bg-surface/90 backdrop-blur-xl border-b border-surface-container-high/60">
+          <div className="h-15 px-3 max-w-120 mx-auto flex items-center justify-between gap-2">
+            <button
+              aria-label="Cancel or Go Back"
+              onClick={() => router.push("/feed")}
+              className="w-11 h-11 flex items-center justify-center rounded-full text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors cursor-pointer shrink-0"
+              type="button"
+            >
+              <MaterialIcon name="close" className="text-2xl" />
+            </button>
+
+            <div className="flex flex-col items-center min-w-0">
+              <h1 className="text-base leading-5 font-semibold text-on-surface tracking-tight truncate">
+                New Reflection
+              </h1>
+              <span className="text-[11px] leading-3.5 text-on-surface-variant">
+                Step 1 of 2 • Choose media
+              </span>
             </div>
+
+            <button
+              onClick={handleProceedToDetails}
+              disabled={!activeItem}
+              className="min-h-10 px-4 flex items-center justify-center gap-1 rounded-full bg-primary-container text-on-primary text-sm leading-5 font-semibold shadow-2xs hover:bg-primary-dark active:scale-95 transition-all cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed shrink-0"
+              type="button"
+            >
+              <span>Next</span>
+              <MaterialIcon name="arrow_forward" className="text-base" />
+            </button>
           </div>
         </header>
 
@@ -428,9 +468,34 @@ export function SubmitClipForm() {
         />
 
         {/* Main Content */}
-        <main className="flex-1 flex flex-col relative w-full max-w-120 mx-auto pt-16 bg-surface">
-          <div className="flex flex-col w-full pb-6 select-none">
-            {/* Active Media Preview Stage (or Real Device Upload Dropzone when empty) */}
+        <main className="flex-1 flex flex-col relative w-full max-w-120 mx-auto pt-16 pb-8 bg-surface">
+          <div className="flex flex-col w-full px-4 pt-3 gap-4 select-none">
+            {/* Format Selector Pill (Reel Video vs Photo Post) */}
+            <div className="w-full bg-surface-container p-1 rounded-full flex items-center gap-1 shadow-2xs">
+              {(["REEL", "POST"] as PostFormat[]).map((tab) => {
+                const active = format === tab;
+                return (
+                  <button
+                    key={tab}
+                    onClick={() => setFormat(tab)}
+                    className={`flex-1 min-h-10 py-1.5 rounded-full text-sm leading-5 font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                      active
+                        ? "bg-surface-container-lowest text-primary-dark shadow-2xs"
+                        : "text-on-surface-variant hover:text-on-surface"
+                    }`}
+                    type="button"
+                  >
+                    <MaterialIcon
+                      name={tab === "REEL" ? "movie" : "photo_library"}
+                      className={`text-base ${active ? "text-primary-container" : ""}`}
+                    />
+                    <span>{tab === "REEL" ? "Reel (Video)" : "Photo Post"}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Framed Upload Pin / Preview Stage Card */}
             <section
               onDragOver={(e) => {
                 e.preventDefault();
@@ -444,16 +509,16 @@ export function SubmitClipForm() {
                   processSelectedFiles(e.dataTransfer.files);
                 }
               }}
-              className={`relative w-full aspect-4/3 bg-surface-container-highest overflow-hidden flex items-center justify-center shadow-inner transition-colors ${
-                isDragging ? "ring-2 ring-primary-container bg-primary-fixed/30" : ""
+              className={`relative w-full rounded-2xl overflow-hidden transition-all shadow-sm border ${
+                activeItem
+                  ? "aspect-4/5 max-h-[54vh] bg-black border-surface-container-high"
+                  : "min-h-80 bg-surface-container-lowest border-dashed border-primary-container/35"
+              } ${
+                isDragging ? "ring-2 ring-primary-container bg-primary-fixed/20" : ""
               }`}
             >
               {activeItem ? (
-                <div
-                  className={`w-full h-full transition-all duration-300 relative flex items-center justify-center bg-on-surface/95 ${
-                    isSquareRatio ? "scale-95 rounded-xl overflow-hidden" : ""
-                  }`}
-                >
+                <div className="w-full h-full relative flex items-center justify-center bg-black">
                   {activeItem.mediaType === "video" ? (
                     <video
                       ref={previewVideoRef}
@@ -465,7 +530,6 @@ export function SubmitClipForm() {
                       onPlay={() => setIsPlaying(true)}
                       onPause={() => setIsPlaying(false)}
                       onTimeUpdate={(e) => {
-                        // Enforce live 2-minute (120s) auto-trim boundary during preview playback
                         if (
                           e.currentTarget.currentTime >=
                           MAX_CLIP_DURATION_SECONDS
@@ -473,7 +537,7 @@ export function SubmitClipForm() {
                           e.currentTarget.currentTime = 0;
                         }
                       }}
-                      className={`w-full h-full cursor-pointer ${
+                      className={`w-full h-full cursor-pointer transition-all duration-200 ${
                         isSquareRatio ? "object-contain" : "object-cover"
                       }`}
                     />
@@ -482,84 +546,71 @@ export function SubmitClipForm() {
                     <img
                       src={activeItem.url}
                       alt={activeItem.name}
-                      className={`w-full h-full transition-all duration-300 ${
+                      className={`w-full h-full transition-all duration-200 ${
                         isSquareRatio ? "object-contain" : "object-cover"
                       }`}
                     />
                   )}
 
-                  {/* Subtle Ambient Emerald Gradient Scrim */}
-                  <div className="absolute inset-0 bg-linear-to-t from-primary-dark/65 via-transparent to-primary-dark/20 pointer-events-none" />
+                  {/* Subtle Gradient Scrim */}
+                  <div className="absolute inset-0 bg-linear-to-t from-black/70 via-transparent to-black/35 pointer-events-none" />
 
                   {/* Live Media HUD: Top controls */}
-                  <div className="absolute top-3 inset-x-3 flex items-center justify-between pointer-events-auto">
-                    {/* Aspect Ratio Toggle */}
+                  <div className="absolute top-3 inset-x-3 flex items-center justify-between gap-2 pointer-events-auto">
                     <button
                       aria-label="Toggle ratio"
                       onClick={() => setIsSquareRatio((prev) => !prev)}
-                      className="h-8 px-2.5 rounded-full bg-surface/85 backdrop-blur-md text-on-surface flex items-center gap-1.5 shadow-2xs active:scale-95 transition-transform cursor-pointer"
+                      className="h-9 px-3 rounded-full bg-black/55 backdrop-blur-md border border-white/15 text-white flex items-center gap-1.5 active:scale-95 transition-transform cursor-pointer"
                       type="button"
                     >
-                      <MaterialIcon name="aspect_ratio" className="text-[17px] text-primary-dark" />
-                      <span className="text-[11px] leading-3.5 font-semibold tracking-wide">
-                        {isSquareRatio ? "1:1" : "9:16"}
+                      <MaterialIcon name="aspect_ratio" className="text-base text-secondary-container" />
+                      <span className="text-xs leading-none font-semibold">
+                        {isSquareRatio ? "Fit" : "Fill"}
                       </span>
                     </button>
 
-                    <div className="flex items-center gap-2">
-                      {/* Replace / Add More Files button */}
+                    <div className="flex items-center gap-1.5">
                       <button
                         aria-label="Upload more from gallery"
                         onClick={() => galleryInputRef.current?.click()}
-                        className="h-8 px-2.5 rounded-full bg-surface/85 backdrop-blur-md text-primary-dark flex items-center gap-1 shadow-2xs active:scale-95 transition-transform cursor-pointer"
+                        className="h-9 px-3 rounded-full bg-black/55 backdrop-blur-md border border-white/15 text-white flex items-center gap-1 active:scale-95 transition-transform cursor-pointer"
                         type="button"
                       >
                         <MaterialIcon name="add_photo_alternate" className="text-base" />
-                        <span className="text-[11px] leading-3.5 font-semibold">
+                        <span className="text-xs leading-none font-semibold">
                           Add
                         </span>
                       </button>
 
                       {activeItem.mediaType === "video" && (
                         <>
-                          {/* Audio State Indicator */}
                           <button
                             aria-label="Mute preview"
                             onClick={() => setIsMuted((prev) => !prev)}
-                            className="w-8 h-8 rounded-full bg-surface/85 backdrop-blur-md text-on-surface flex items-center justify-center shadow-2xs active:scale-95 transition-transform cursor-pointer"
+                            className="w-9 h-9 rounded-full bg-black/55 backdrop-blur-md border border-white/15 text-white flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
                             type="button"
                           >
-                            <MaterialIcon name={isMuted ? "volume_off" : "volume_up"} className="text-lg text-primary-dark" />
+                            <MaterialIcon
+                              name={isMuted ? "volume_off" : "volume_up"}
+                              className="text-lg"
+                            />
                           </button>
 
-                          {/* Play / Pause Preview Indicator */}
                           <button
                             aria-label="Play or pause preview"
                             onClick={handleToggleVideoPlay}
-                            className="w-8 h-8 rounded-full bg-surface/85 backdrop-blur-md text-on-surface flex items-center justify-center shadow-2xs cursor-pointer"
+                            className="w-9 h-9 rounded-full bg-black/55 backdrop-blur-md border border-white/15 text-white flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
                             type="button"
                           >
-                            <MaterialIcon name={isPlaying ? "pause" : "play_arrow"} className="text-lg text-primary-dark"
+                            <MaterialIcon
+                              name={isPlaying ? "pause" : "play_arrow"}
+                              className="text-lg"
                               style={{ fontVariationSettings: "'FILL' 1" }}
-                             />
+                            />
                           </button>
                         </>
                       )}
                     </div>
-                  </div>
-
-                  {/* Media Info / Duration Overlay (Shows Auto-Trimmed badge if > 02:00) */}
-                  <div className="absolute bottom-3 left-3 flex items-center gap-1.5 bg-surface/90 backdrop-blur-md px-2.5 py-1 rounded-full shadow-2xs max-w-[85%]">
-                    <span className="w-1.5 h-1.5 rounded-full bg-secondary animate-pulse shrink-0" />
-                    <span className="text-[11px] leading-3.5 text-on-surface font-medium truncate">
-                      {activeItem.mediaType === "video"
-                        ? `${activeItem.duration ?? "00:00"}${
-                            activeItem.wasAutoTrimmed
-                              ? " (Auto-trimmed to 02:00 max)"
-                              : ""
-                          } • ${activeItem.name}`
-                        : `Photo (${activeItem.sizeLabel}) • ${activeItem.name}`}
-                    </span>
                   </div>
 
                   {/* Center Play Overlay for Video when paused */}
@@ -567,17 +618,33 @@ export function SubmitClipForm() {
                     <button
                       aria-label="Play video"
                       onClick={handleToggleVideoPlay}
-                      className="w-14 h-14 rounded-full bg-surface-container-lowest/85 backdrop-blur-xs flex items-center justify-center shadow-lg opacity-90 hover:scale-105 transition-transform cursor-pointer"
+                      className="w-14 h-14 rounded-full bg-black/55 backdrop-blur-md border border-white/20 flex items-center justify-center shadow-lg hover:scale-105 transition-transform cursor-pointer"
                       type="button"
                     >
-                      <MaterialIcon name="play_arrow" className="text-primary-dark text-[32px] ml-0.5"
+                      <MaterialIcon
+                        name="play_arrow"
+                        className="text-white text-3xl ml-0.5"
                         style={{ fontVariationSettings: "'FILL' 1" }}
-                       />
+                      />
                     </button>
                   )}
+
+                  {/* Bottom Pinned Media Info Pill */}
+                  <div className="absolute bottom-3 inset-x-3 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 bg-black/60 backdrop-blur-md border border-white/15 px-3 py-1.5 rounded-full max-w-[82%]">
+                      <span className="w-1.5 h-1.5 rounded-full bg-secondary-container shrink-0" />
+                      <span className="text-xs leading-4 text-white font-medium truncate">
+                        {activeItem.mediaType === "video"
+                          ? `${activeItem.duration ?? "00:00"}${
+                              activeItem.wasAutoTrimmed ? " (Trimmed 02:00)" : ""
+                            } • ${activeItem.sizeLabel}`
+                          : `Photo • ${activeItem.sizeLabel}`}
+                      </span>
+                    </div>
+                  </div>
                 </div>
               ) : (
-                /* Empty Stage -> Direct Interactive Device Photo/Video Upload Dropzone */
+                /* Clean, Inviting Sanctuary Upload Card Empty State */
                 <div
                   onClick={() => galleryInputRef.current?.click()}
                   onKeyDown={(e) => {
@@ -588,25 +655,48 @@ export function SubmitClipForm() {
                   }}
                   role="button"
                   tabIndex={0}
-                  className="w-full h-full flex flex-col items-center justify-center p-6 text-center gap-3 cursor-pointer hover:bg-surface-container-high/70 transition-colors relative"
+                  className="w-full h-full min-h-80 flex flex-col items-center justify-center p-6 text-center gap-4 cursor-pointer hover:bg-surface-container-low/60 transition-colors"
                 >
-                  <div className="w-16 h-16 rounded-full bg-surface-container-lowest shadow-sm flex items-center justify-center text-primary-container">
-                    <MaterialIcon name="add_photo_alternate" className="text-[32px]" />
+                  <div className="w-16 h-16 rounded-2xl bg-surface-container text-primary-dark flex items-center justify-center shadow-2xs">
+                    <MaterialIcon name="cloud_upload" className="text-3xl" />
                   </div>
-                  <div className="flex flex-col gap-1 max-w-72">
-                    <h2 className="text-base leading-6 font-semibold text-on-surface">
-                      Upload from your Photo Gallery
+                  <div className="flex flex-col gap-1.5 max-w-72">
+                    <h2 className="text-lg leading-6 font-semibold text-on-surface">
+                      Share a beneficial reminder
                     </h2>
-                    <p className="text-xs leading-4.5 text-on-surface-variant">
-                      Tap here or drag &amp; drop HD photos or video clips up to
-                      100 MB (JPG, PNG, WEBP, MP4, MOV). Automatically optimized
-                      for crisp 1080p playback.
+                    <p className="text-sm leading-5 text-on-surface-variant">
+                      Pick a video clip or photo from your device. Videos are
+                      automatically optimized to crisp 1080p HD.
                     </p>
                   </div>
-                  <div className="flex items-center gap-2 mt-1">
-                    <span className="px-4 py-2 rounded-full bg-primary-container text-on-primary text-xs leading-4 font-semibold shadow-2xs flex items-center gap-1.5">
-                      <MaterialIcon name="photo_library" className="text-base" />
-                      Choose Photos or Videos
+
+                  <div className="flex flex-wrap items-center justify-center gap-2.5 mt-1">
+                    <span className="min-h-12 px-5 rounded-3xl bg-primary-container text-on-primary text-sm leading-5 font-semibold shadow-sm flex items-center gap-2">
+                      <MaterialIcon name="photo_library" className="text-lg" />
+                      <span>Choose Media</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        cameraInputRef.current?.click();
+                      }}
+                      className="min-h-12 px-4 rounded-3xl bg-surface-container text-primary-dark text-sm leading-5 font-semibold flex items-center gap-1.5 hover:bg-surface-container-high transition-colors cursor-pointer"
+                    >
+                      <MaterialIcon name="photo_camera" className="text-lg" />
+                      <span>Camera</span>
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-1 text-xs text-on-surface-variant">
+                    <span className="px-2.5 py-1 rounded-full bg-surface-container-low">
+                      Up to 100 MB
+                    </span>
+                    <span className="px-2.5 py-1 rounded-full bg-surface-container-low">
+                      Max 02:00 Reel
+                    </span>
+                    <span className="px-2.5 py-1 rounded-full bg-surface-container-low">
+                      MP4 • MOV • JPG • PNG
                     </span>
                   </div>
                 </div>
@@ -615,7 +705,7 @@ export function SubmitClipForm() {
 
             {/* Gentle non-blocking quality tip for low-resolution videos */}
             {activeItem?.lowResWarning && !pickerError && (
-              <div className="mx-4 mt-2 px-3 py-2 rounded-xl bg-surface-container text-primary-dark text-xs leading-4 font-medium flex items-center gap-2">
+              <div className="px-3.5 py-2.5 rounded-2xl bg-surface-container text-primary-dark text-xs leading-4 font-medium flex items-center gap-2">
                 <MaterialIcon
                   name="high_quality"
                   className="text-base text-secondary shrink-0"
@@ -626,11 +716,11 @@ export function SubmitClipForm() {
 
             {/* Optional validation feedback banner */}
             {pickerError && (
-              <div className="mx-4 mt-2 px-3 py-2 rounded-lg bg-error-container text-on-error-container text-xs leading-4 font-medium flex items-center justify-between">
+              <div className="px-3.5 py-2.5 rounded-2xl bg-error-container text-on-error-container text-xs leading-4 font-medium flex items-center justify-between gap-2">
                 <span>{pickerError}</span>
                 <button
                   onClick={() => setPickerError(null)}
-                  className="text-base cursor-pointer flex items-center justify-center"
+                  className="text-base cursor-pointer flex items-center justify-center shrink-0"
                   type="button"
                 >
                   <MaterialIcon name="close" className="text-base" />
@@ -638,174 +728,132 @@ export function SubmitClipForm() {
               </div>
             )}
 
-            {/* Album & Media Selection Control Bar */}
-            <section className="sticky top-16 z-30 bg-surface/95 backdrop-blur-md px-4 py-2.5 flex items-center justify-between shadow-[0_2px_10px_rgba(0,0,0,0.02)]">
-              {/* Album / Device File Picker Trigger Button */}
-              <button
-                onClick={() => galleryInputRef.current?.click()}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-container hover:bg-surface-container-high transition-colors active:scale-98 cursor-pointer"
-                type="button"
-              >
-                <MaterialIcon name="folder_open" className="text-lg text-primary-dark" />
-                <span className="text-sm leading-5 text-on-surface font-semibold tracking-tight">
-                  Device Gallery ({mediaItems.length})
-                </span>
-                <MaterialIcon name="expand_more" className="text-lg text-on-surface-variant" />
-              </button>
-
-              {/* Multi-select & Camera Quick Action */}
-              <div className="flex items-center gap-2">
-                {/* Select Multiple Carousel Button */}
-                <button
-                  onClick={() => setIsMultiSelect((prev) => !prev)}
-                  className={`h-9 px-3 rounded-full flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer ${
-                    isMultiSelect
-                      ? "bg-primary-container text-on-primary"
-                      : "bg-surface-container hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface"
-                  }`}
-                  type="button"
-                >
-                  <MaterialIcon name="filter_none" className="text-lg" />
-                  <span className="text-[11px] leading-3.5 font-medium">
-                    Select multiple
+            {/* Selected Media Tray & Quick Actions (shown cleanly once media is picked) */}
+            {mediaItems.length > 0 && (
+              <section className="bg-surface-container-lowest rounded-2xl p-3 shadow-2xs flex flex-col gap-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs leading-4 font-semibold text-on-surface">
+                    Selected Media ({mediaItems.length})
                   </span>
-                </button>
-
-                {/* Instant Camera Shutter Icon Button */}
-                <button
-                  aria-label="Open Camera"
-                  onClick={() => cameraInputRef.current?.click()}
-                  className="w-9 h-9 rounded-full bg-primary-container text-on-primary flex items-center justify-center shadow-2xs active:scale-95 transition-transform cursor-pointer"
-                  type="button"
-                >
-                  <MaterialIcon name="photo_camera" className="text-[19px]" />
-                </button>
-              </div>
-            </section>
-
-            {/* Native Media Gallery Grid (4 columns) — Real Uploaded Files + Add Tile */}
-            <section className="w-full px-1 py-1">
-              <div className="grid grid-cols-4 gap-1">
-                {/* Tile 0: Always-available "+ Upload from Gallery" tile */}
-                <button
-                  onClick={() => galleryInputRef.current?.click()}
-                  className="aspect-square bg-surface-container hover:bg-surface-container-high text-primary-dark rounded-xs flex flex-col items-center justify-center gap-1 p-2 transition-colors cursor-pointer border border-dashed border-primary-dark/30"
-                  type="button"
-                >
-                  <MaterialIcon name="add_photo_alternate" className="text-2xl" />
-                  <span className="text-[11px] leading-3.5 font-semibold text-center">
-                    Add Media
-                  </span>
-                </button>
-
-                {/* User's Real Uploaded Pictures & Videos */}
-                {mediaItems.map((item) => {
-                  const isSelected = isMultiSelect
-                    ? multiSelectIds.includes(item.id)
-                    : activeItem?.id === item.id;
-
-                  return (
-                    <div
-                      key={item.id}
-                      onClick={() => handleSelectGalleryItem(item)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
-                          e.preventDefault();
-                          handleSelectGalleryItem(item);
-                        }
-                      }}
-                      className={`group relative aspect-square bg-surface-container-high overflow-hidden cursor-pointer rounded-xs ${
-                        isSelected
-                          ? "shadow-2xs ring-2 ring-primary-container"
-                          : ""
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      onClick={() => setIsMultiSelect((prev) => !prev)}
+                      className={`h-8 px-2.5 rounded-full flex items-center gap-1 text-xs font-medium transition-all cursor-pointer ${
+                        isMultiSelect
+                          ? "bg-primary-container text-on-primary"
+                          : "bg-surface-container text-on-surface-variant hover:text-on-surface"
                       }`}
-                      role="button"
-                      tabIndex={0}
+                      type="button"
                     >
-                      {item.mediaType === "video" ? (
-                        <video
-                          src={item.url}
-                          muted
-                          playsInline
-                          preload="metadata"
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200 pointer-events-none"
-                        />
-                      ) : (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={item.url}
-                          alt={item.name}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
-                        />
-                      )}
+                      <MaterialIcon name="filter_none" className="text-sm" />
+                      <span>Multi</span>
+                    </button>
+                    <button
+                      aria-label="Open Camera"
+                      onClick={() => cameraInputRef.current?.click()}
+                      className="w-8 h-8 rounded-full bg-surface-container text-primary-dark flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
+                      type="button"
+                    >
+                      <MaterialIcon name="photo_camera" className="text-base" />
+                    </button>
+                  </div>
+                </div>
 
-                      {/* Remove item button (top-left) */}
-                      <button
-                        aria-label={`Remove ${item.name}`}
-                        onClick={(e) => handleRemoveItem(item.id, e)}
-                        className="absolute top-1 left-1 w-5 h-5 rounded-full bg-on-surface/65 text-on-primary flex items-center justify-center opacity-85 hover:opacity-100 transition-opacity cursor-pointer"
-                        type="button"
-                      >
-                        <MaterialIcon name="close" className="text-xs" />
-                      </button>
+                <div className="grid grid-cols-4 gap-2">
+                  <button
+                    onClick={() => galleryInputRef.current?.click()}
+                    className="aspect-square bg-surface-container hover:bg-surface-container-high text-primary-dark rounded-xl flex flex-col items-center justify-center gap-1 p-1.5 transition-colors cursor-pointer border border-dashed border-primary-dark/30"
+                    type="button"
+                  >
+                    <MaterialIcon name="add" className="text-xl" />
+                    <span className="text-[11px] leading-3 font-semibold text-center">
+                      Add
+                    </span>
+                  </button>
 
-                      {/* Active Checkmark Indicator Badge */}
-                      {isSelected ? (
-                        <div className="absolute top-1.5 right-1.5 w-5 h-5 rounded-full bg-primary-container text-on-primary flex items-center justify-center shadow-2xs overflow-hidden">
-                          <MaterialIcon name="check" className="text-xs leading-none font-bold" />
-                        </div>
-                      ) : (
-                        item.mediaType === "image" && (
-                          <span className="absolute top-1.5 right-1.5 w-4 h-4 rounded-full bg-on-surface/40 flex items-center justify-center text-on-primary">
-                            <MaterialIcon name="image" className="text-[11px]" />
-                          </span>
-                        )
-                      )}
+                  {mediaItems.map((item) => {
+                    const isSelected = isMultiSelect
+                      ? multiSelectIds.includes(item.id)
+                      : activeItem?.id === item.id;
 
-                      {/* Duration or Photo Badge */}
-                      <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded-xs bg-on-surface/75 text-on-primary text-[10px] leading-tight font-medium">
-                        {item.mediaType === "video"
-                          ? (item.duration ?? "00:00")
-                          : "Photo"}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-
-            {/* Format Selector Bottom Fixed Strip (Barakah post modality) */}
-            <section className="mt-4 px-4">
-              <div className="w-full bg-surface-container-low p-1.5 rounded-full flex items-center justify-between shadow-2xs">
-                {(["REEL", "POST"] as PostFormat[]).map(
-                  (tab) => {
-                    const active = format === tab;
                     return (
-                      <button
-                        key={tab}
-                        onClick={() => setFormat(tab)}
-                        className={`flex-1 py-2 rounded-full text-sm leading-5 font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                          active
-                            ? "bg-surface-container-lowest text-primary-dark shadow-2xs"
-                            : "text-on-surface-variant hover:text-on-surface"
+                      <div
+                        key={item.id}
+                        onClick={() => handleSelectGalleryItem(item)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            handleSelectGalleryItem(item);
+                          }
+                        }}
+                        className={`group relative aspect-square bg-surface-container-high overflow-hidden cursor-pointer rounded-xl ${
+                          isSelected
+                            ? "ring-2 ring-primary-container"
+                            : ""
                         }`}
-                        type="button"
+                        role="button"
+                        tabIndex={0}
                       >
-                        {active && (
-                          <span className="w-2 h-2 rounded-full bg-secondary-container" />
+                        {item.mediaType === "video" ? (
+                          <video
+                            src={item.url}
+                            muted
+                            playsInline
+                            preload="metadata"
+                            className="w-full h-full object-cover pointer-events-none"
+                          />
+                        ) : (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={item.url}
+                            alt={item.name}
+                            className="w-full h-full object-cover"
+                          />
                         )}
-                        <span className="tracking-wide">{tab}</span>
-                      </button>
-                    );
-                  }
-                )}
-              </div>
 
-              {/* Calming Guidance Subtext */}
-              <p className="text-center text-[13px] leading-4.5 text-on-surface-variant mt-2 mb-1">
+                        <button
+                          aria-label={`Remove ${item.name}`}
+                          onClick={(e) => handleRemoveItem(item.id, e)}
+                          className="absolute top-1 left-1 w-5 h-5 rounded-full bg-black/70 text-white flex items-center justify-center cursor-pointer"
+                          type="button"
+                        >
+                          <MaterialIcon name="close" className="text-xs" />
+                        </button>
+
+                        {isSelected && (
+                          <div className="absolute top-1 right-1 w-5 h-5 rounded-full bg-primary-container text-on-primary flex items-center justify-center shadow-2xs">
+                            <MaterialIcon name="check" className="text-xs font-bold" />
+                          </div>
+                        )}
+
+                        <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded-md bg-black/70 text-white text-[10px] leading-none font-medium">
+                          {item.mediaType === "video"
+                            ? (item.duration ?? "00:00")
+                            : "Photo"}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
+            {/* Primary Continue CTA + Calming Guidance */}
+            <div className="flex flex-col gap-2 pt-1">
+              {activeItem && (
+                <button
+                  onClick={handleProceedToDetails}
+                  className="w-full min-h-12 py-3 px-6 rounded-3xl bg-primary-container text-on-primary text-base leading-6 font-semibold shadow-sm hover:bg-primary-dark active:scale-[0.99] transition-all flex items-center justify-center gap-2 cursor-pointer"
+                  type="button"
+                >
+                  <span>Continue to Details</span>
+                  <MaterialIcon name="arrow_forward" className="text-lg" />
+                </button>
+              )}
+              <p className="text-center text-xs leading-4.5 text-on-surface-variant">
                 Share knowledge with sincerity and adab (proper manner).
               </p>
-            </section>
+            </div>
           </div>
         </main>
       </div>
@@ -872,14 +920,13 @@ export function SubmitClipForm() {
           <div className="flex items-center justify-end gap-1">
             <button
               onClick={handleShareSubmit}
-              className="min-w-12 min-h-12 px-5 flex items-center justify-center rounded-full bg-primary-container text-on-primary text-base leading-6 font-semibold shadow-2xs hover:bg-primary-dark transition-colors cursor-pointer"
+              disabled={submitClipMutation.isPending}
+              className="min-h-10 px-4 flex items-center justify-center rounded-full bg-primary-container text-on-primary text-sm leading-5 font-semibold shadow-2xs hover:bg-primary-dark transition-colors cursor-pointer disabled:opacity-50"
               type="button"
             >
               <span>Share</span>
             </button>
-            <div className="w-8 h-8 rounded-full bg-primary-dark flex items-center justify-center shrink-0">
-              <MaterialIcon name="person" className="text-on-primary text-lg" />
-            </div>
+            <UserAvatarButton variant="light" />
           </div>
         </div>
       </header>
@@ -1024,157 +1071,92 @@ export function SubmitClipForm() {
                 </span>
               </div>
 
-              {/* Item 1: Topic & Category */}
-              <div className="flex items-center justify-between px-4 py-3.5 hover:bg-surface-container-low/50 transition-colors group">
-                <div className="flex items-center gap-4 min-w-0 flex-1">
+              {/* Item 1: Topic & Category (live curated Barakah topics + custom add) */}
+              <div className="flex flex-col gap-3 px-4 py-3.5">
+                <div className="flex items-center gap-3">
                   <div className="w-8 h-8 rounded-full bg-surface-container flex items-center justify-center text-primary-dark shrink-0">
                     <MaterialIcon name="category" className="text-xl" />
                   </div>
                   <div className="flex flex-col min-w-0 flex-1">
-                    <span className="text-xs leading-4 font-medium text-on-surface truncate">
+                    <span className="text-sm leading-5 font-semibold text-on-surface">
                       Topic &amp; Category
                     </span>
-                    <div className="flex items-center gap-1.5 mt-1 flex-wrap">
-                      {topics.map((t, idx) => (
+                    <span className="text-xs leading-4 text-on-surface-variant">
+                      Tap to select one or more topics for this upload
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {Array.from(new Set([...topics, ...availableTopicOptions])).map(
+                    (topicLabel) => {
+                      const selected = topics.includes(topicLabel);
+                      return (
                         <button
-                          key={t}
+                          key={topicLabel}
+                          type="button"
                           onClick={() =>
                             setTopics((prev) =>
-                              prev.length > 1
-                                ? prev.filter((item) => item !== t)
-                                : prev
+                              prev.includes(topicLabel)
+                                ? prev.length > 1
+                                  ? prev.filter((item) => item !== topicLabel)
+                                  : prev
+                                : [...prev, topicLabel]
                             )
                           }
-                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] leading-3.5 font-medium cursor-pointer ${
-                            idx === 0
-                              ? "bg-primary-fixed/40 text-primary-dark"
-                              : "bg-surface-container text-on-surface-variant"
+                          className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-xs leading-4 font-medium transition-colors cursor-pointer ${
+                            selected
+                              ? "bg-primary-container text-on-primary shadow-2xs"
+                              : "bg-surface-container text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
                           }`}
-                          type="button"
                         >
-                          {t}
+                          {selected && (
+                            <MaterialIcon name="check" className="text-xs" />
+                          )}
+                          <span>{topicLabel}</span>
                         </button>
-                      ))}
-                      {isAddingTopic ? (
-                        <div className="inline-flex items-center gap-1">
-                          <input
-                            type="text"
-                            value={newTopicInput}
-                            onChange={(e) => setNewTopicInput(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") {
-                                e.preventDefault();
-                                handleAddTopic();
-                              }
-                            }}
-                            placeholder="New topic..."
-                            className="px-2 py-0.5 rounded-full bg-surface-container text-xs leading-4 text-on-surface focus:outline-none w-28"
-                            autoFocus
-                          />
-                          <button
-                            onClick={handleAddTopic}
-                            className="text-xs leading-4 font-semibold text-primary-dark cursor-pointer"
-                            type="button"
-                          >
-                            Add
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          onClick={() => setIsAddingTopic(true)}
-                          className="inline-flex items-center px-2 py-0.5 rounded-full bg-surface-container text-primary-dark text-[11px] leading-3.5 font-medium cursor-pointer"
-                          type="button"
-                        >
-                          + Add
-                        </button>
-                      )}
+                      );
+                    }
+                  )}
+
+                  {isAddingTopic ? (
+                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container">
+                      <input
+                        type="text"
+                        value={newTopicInput}
+                        onChange={(e) => setNewTopicInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            handleAddTopic();
+                          }
+                        }}
+                        placeholder="Custom topic..."
+                        className="bg-transparent text-xs leading-4 text-on-surface focus:outline-none w-28"
+                        autoFocus
+                      />
+                      <button
+                        onClick={handleAddTopic}
+                        className="text-xs leading-4 font-semibold text-primary-dark cursor-pointer"
+                        type="button"
+                      >
+                        Add
+                      </button>
                     </div>
-                  </div>
+                  ) : (
+                    <button
+                      onClick={() => setIsAddingTopic(true)}
+                      className="inline-flex items-center gap-0.5 px-3 py-1.5 rounded-full bg-surface-container-low border border-primary-dark/20 text-primary-dark text-xs leading-4 font-semibold hover:bg-surface-container transition-colors cursor-pointer"
+                      type="button"
+                    >
+                      <MaterialIcon name="add" className="text-sm" />
+                      <span>Custom</span>
+                    </button>
+                  )}
                 </div>
-                <MaterialIcon name="chevron_right" className="text-outline group-hover:text-primary-dark transition-colors text-xl" />
               </div>
 
-              {/* Item 2: Attach Quran Reference */}
-              <div
-                onClick={() => setIsEditingQuranRef(true)}
-                className="flex items-center justify-between px-4 py-3.5 hover:bg-surface-container-low/50 transition-colors cursor-pointer group"
-              >
-                <div className="flex items-center gap-4 min-w-0 flex-1">
-                  <div className="w-8 h-8 rounded-full bg-secondary-fixed/50 flex items-center justify-center text-secondary shrink-0">
-                    <MaterialIcon name="menu_book" className="text-xl"
-                      style={{ fontVariationSettings: "'FILL' 1" }}
-                     />
-                  </div>
-                  <div className="flex flex-col min-w-0 flex-1">
-                    <span className="text-xs leading-4 font-medium text-on-surface truncate">
-                      Verified Quran Reference
-                    </span>
-                    {isEditingQuranRef ? (
-                      <input
-                        type="text"
-                        value={quranReference}
-                        onChange={(e) => setQuranReference(e.target.value)}
-                        onBlur={() => setIsEditingQuranRef(false)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") setIsEditingQuranRef(false);
-                        }}
-                        className="mt-0.5 bg-surface-container px-2 py-0.5 rounded-xs text-[13px] leading-4.5 text-on-surface focus:outline-none"
-                        autoFocus
-                      />
-                    ) : (
-                      <div className="flex items-center gap-2 mt-0.5">
-                        <span className="text-[13px] leading-4.5 text-primary-dark font-medium">
-                          {quranReference}
-                        </span>
-                        <span className="text-[11px] leading-3.5 font-medium px-1.5 py-0.5 rounded-xs bg-surface-container text-on-surface-variant">
-                          Ayah Link Attached
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                </div>
-                <MaterialIcon name="chevron_right" className="text-outline group-hover:text-primary-dark transition-colors text-xl" />
-              </div>
-
-              {/* Item 4: Halal Audio / Recitation Track */}
-              <div
-                onClick={() => setIsEditingAudio(true)}
-                className="flex items-center justify-between px-4 py-3.5 hover:bg-surface-container-low/50 transition-colors cursor-pointer group"
-              >
-                <div className="flex items-center gap-4 min-w-0 flex-1">
-                  <div className="w-8 h-8 rounded-full bg-surface-container flex items-center justify-center text-primary-dark shrink-0">
-                    <MaterialIcon name="graphic_eq" className="text-xl" />
-                  </div>
-                  <div className="flex flex-col min-w-0 flex-1">
-                    <span className="text-xs leading-4 font-medium text-on-surface truncate">
-                      Recitation or Audio Track
-                    </span>
-                    {isEditingAudio ? (
-                      <input
-                        type="text"
-                        value={audioTrack}
-                        onChange={(e) => setAudioTrack(e.target.value)}
-                        onBlur={() => setIsEditingAudio(false)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") setIsEditingAudio(false);
-                        }}
-                        className="mt-0.5 bg-surface-container px-2 py-0.5 rounded-xs text-[13px] leading-4.5 text-on-surface focus:outline-none"
-                        autoFocus
-                      />
-                    ) : (
-                      <div className="flex items-center gap-1.5 mt-0.5">
-                        <MaterialIcon name="music_note" className="text-sm text-primary-dark" />
-                        <span className="text-[13px] leading-4.5 text-on-surface-variant truncate">
-                          {audioTrack}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                </div>
-                <MaterialIcon name="chevron_right" className="text-outline group-hover:text-primary-dark transition-colors text-xl" />
-              </div>
-
-              {/* Item 5: Location / Sanctuary (Optional) */}
+              {/* Item 2: Location / Gathering (Optional) */}
               <div
                 onClick={() => setIsEditingLocation(true)}
                 className="flex items-center justify-between px-4 py-3.5 hover:bg-surface-container-low/50 transition-colors cursor-pointer group"
