@@ -171,7 +171,8 @@ export function getCookieAccessToken(): string | null {
 }
 
 export function isUserAuthenticated(): boolean {
-  return Boolean(getCookieAuthUser());
+  const user = getCookieAuthUser();
+  return Boolean(user && user.is_email_verified !== false);
 }
 
 export function getCookieAuthUser(): AuthUser | null {

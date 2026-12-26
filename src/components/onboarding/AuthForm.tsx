@@ -92,14 +92,8 @@ export function AuthForm({ initialMode = "signup" }: AuthFormProps) {
 
         if (!isMounted) return;
 
-        if (res.authenticated && res.user) {
+        if (res.authenticated && res.user && res.user.is_email_verified !== false) {
           saveAuthSession(null, res.user);
-          if (res.user.is_email_verified === false) {
-            router.replace(
-              `/verify-email?email=${encodeURIComponent(res.user.email)}`
-            );
-            return;
-          }
           if (!res.user.onboarding_completed) {
             router.replace("/onboarding");
             return;
@@ -113,7 +107,7 @@ export function AuthForm({ initialMode = "signup" }: AuthFormProps) {
           return;
         }
 
-        if (isUserAuthenticated()) {
+        if (!res.authenticated && isUserAuthenticated()) {
           clearAuthSession();
         }
       } catch {
@@ -271,6 +265,10 @@ export function AuthForm({ initialMode = "signup" }: AuthFormProps) {
 
   const bannerErrorMsg =
     authMutation.error instanceof Error ? authMutation.error.message : null;
+  const isEmailAlreadyExistsError =
+    isSignup &&
+    authMutation.error instanceof ApiClientError &&
+    authMutation.error.code === "EMAIL_ALREADY_EXISTS";
 
   if (isCheckingSession) {
     return (
@@ -477,6 +475,16 @@ export function AuthForm({ initialMode = "signup" }: AuthFormProps) {
               <p className="text-[11px] leading-3.5 text-error font-medium px-1">
                 {emailError}
               </p>
+            )}
+            {isEmailAlreadyExistsError && (
+              <button
+                type="button"
+                onClick={() => handleModeSwitch(false)}
+                className="mt-1 min-h-12 px-4 rounded-3xl bg-surface-container text-primary-dark text-sm font-semibold flex items-center justify-center gap-2 hover:bg-surface-container-high transition-colors cursor-pointer"
+              >
+                <span>Log in with this email instead</span>
+                <MaterialIcon name="arrow_forward" className="text-base" />
+              </button>
             )}
           </div>
 

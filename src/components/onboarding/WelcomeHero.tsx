@@ -40,14 +40,8 @@ export function WelcomeHero() {
 
         if (!isMounted) return;
 
-        if (res.authenticated && res.user) {
+        if (res.authenticated && res.user && res.user.is_email_verified !== false) {
           saveAuthSession(null, res.user);
-          if (res.user.is_email_verified === false) {
-            router.replace(
-              `/verify-email?email=${encodeURIComponent(res.user.email)}`
-            );
-            return;
-          }
           if (!res.user.onboarding_completed) {
             router.replace("/onboarding");
             return;
@@ -57,7 +51,7 @@ export function WelcomeHero() {
         }
 
         // Session expired or logged out — clear any stale client-side user metadata cookie
-        if (isUserAuthenticated()) {
+        if (!res.authenticated && isUserAuthenticated()) {
           clearAuthSession();
         }
       } catch {

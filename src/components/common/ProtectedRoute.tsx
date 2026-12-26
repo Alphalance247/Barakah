@@ -5,6 +5,8 @@ import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
 import {
   apiRequest,
+  clearAuthSession,
+  enableGuestSession,
   getCookieAccessToken,
   getCookieAuthUser,
   isGuestSessionActive,
@@ -42,6 +44,7 @@ export function ProtectedRoute({
   const pathname = usePathname();
   const [isChecking, setIsChecking] = useState(true);
   const [isAuthed, setIsAuthed] = useState(false);
+  const [unverifiedUser, setUnverifiedUser] = useState<AuthUser | null>(null);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isGuest, setIsGuest] = useState(false);
 
@@ -53,26 +56,17 @@ export function ProtectedRoute({
       const localUser = getCookieAuthUser();
       const guestActive = isGuestSessionActive();
 
-      if (localAuthed) {
+      if (localAuthed && localUser) {
         if (!isMounted) return;
-        if (
-          localUser &&
-          localUser.is_email_verified === false &&
-          pathname !== "/verify-email"
-        ) {
-          router.replace(
-            `/verify-email?email=${encodeURIComponent(localUser.email)}`
-          );
-          return;
-        }
         setIsAuthed(true);
+        setUnverifiedUser(null);
         setUser(localUser);
         setIsGuest(false);
         setIsChecking(false);
         return;
       }
 
-      // If client cookie is missing, check if Django has an active HttpOnly cookie session
+      // If client cookie is missing or unverified, check Django's live HttpOnly cookie session
       try {
         const res = await apiRequest<{
           authenticated: boolean;
@@ -82,18 +76,19 @@ export function ProtectedRoute({
         if (!isMounted) return;
 
         if (res.authenticated && res.user) {
-          // Never store a fake placeholder token string; rely on the real HttpOnly cookie if no client JWT exists
           saveAuthSession(getCookieAccessToken(), res.user);
-          if (
-            res.user.is_email_verified === false &&
-            pathname !== "/verify-email"
-          ) {
-            router.replace(
-              `/verify-email?email=${encodeURIComponent(res.user.email)}`
-            );
+          if (res.user.is_email_verified === false) {
+            // Unverified accounts may still browse guest-allowed routes (feed/library) as a guest,
+            // and on protected routes they see a calm verification gate with an exit back to signup/guest.
+            setIsAuthed(false);
+            setUser(null);
+            setUnverifiedUser(res.user);
+            setIsGuest(allowGuest);
+            setIsChecking(false);
             return;
           }
           setIsAuthed(true);
+          setUnverifiedUser(null);
           setUser(res.user);
           setIsGuest(false);
           setIsChecking(false);
@@ -104,7 +99,17 @@ export function ProtectedRoute({
       }
 
       if (!isMounted) return;
+      if (localUser && localUser.is_email_verified === false) {
+        setIsAuthed(false);
+        setUser(null);
+        setUnverifiedUser(localUser);
+        setIsGuest(allowGuest);
+        setIsChecking(false);
+        return;
+      }
+
       setIsAuthed(false);
+      setUnverifiedUser(null);
       setUser(null);
       setIsGuest(guestActive);
       setIsChecking(false);
@@ -145,6 +150,79 @@ export function ProtectedRoute({
   }
 
   const isPermitted = isAuthed || (allowGuest && isGuest);
+
+  if (!allowGuest && unverifiedUser && pathname !== "/verify-email") {
+    const handleSwitchEmail = async () => {
+      try {
+        await apiRequest("/auth/logout", {
+          method: "POST",
+          silentErrorToast: true,
+        });
+      } catch {
+        // Clear locally regardless
+      }
+      clearAuthSession();
+      router.push("/auth?mode=signup");
+    };
+
+    const handleBrowseAsGuest = async () => {
+      try {
+        await apiRequest("/auth/logout", {
+          method: "POST",
+          silentErrorToast: true,
+        });
+      } catch {
+        // Clear locally regardless
+      }
+      clearAuthSession();
+      enableGuestSession();
+      router.push("/feed");
+    };
+
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-surface text-on-surface px-4">
+        <div className="w-full max-w-sm rounded-2xl bg-surface-container-lowest p-6 shadow-xs border border-surface-container-high text-center flex flex-col items-center gap-3">
+          <div className="w-12 h-12 rounded-full bg-primary-fixed/50 text-primary-dark flex items-center justify-center">
+            <MaterialIcon name="mark_email_read" filled className="text-2xl" />
+          </div>
+          <h2 className="text-lg leading-6 font-bold text-on-surface">
+            Verify your email to continue
+          </h2>
+          <p className="text-base leading-6 text-on-surface-variant">
+            Please verify{" "}
+            <span className="font-semibold text-on-surface">
+              {unverifiedUser.email}
+            </span>{" "}
+            before accessing account features. You can still browse the feed as
+            a guest or switch emails.
+          </p>
+          <div className="w-full flex flex-col gap-2 mt-2">
+            <Link
+              href={`/verify-email?email=${encodeURIComponent(unverifiedUser.email)}`}
+              className="w-full min-h-12 px-5 rounded-full bg-primary-container hover:bg-primary-dark text-on-primary text-base font-semibold flex items-center justify-center gap-1.5 shadow-2xs transition-colors"
+            >
+              <span>Enter 6-Digit Code</span>
+              <MaterialIcon name="arrow_forward" className="text-lg" />
+            </Link>
+            <button
+              type="button"
+              onClick={handleSwitchEmail}
+              className="w-full min-h-12 px-5 rounded-full bg-surface-container-low hover:bg-surface-container text-primary-dark text-base font-semibold transition-colors cursor-pointer"
+            >
+              Wrong email? Sign up again
+            </button>
+            <button
+              type="button"
+              onClick={handleBrowseAsGuest}
+              className="w-full min-h-12 px-5 rounded-full text-on-surface-variant hover:text-on-surface text-base font-medium transition-colors cursor-pointer"
+            >
+              Explore feed as guest
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const hasRequiredRole = !requiredRole
     ? true

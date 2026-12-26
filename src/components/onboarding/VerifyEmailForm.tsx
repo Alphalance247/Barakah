@@ -2,13 +2,13 @@
 
 import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import Link from "next/link";
 import { useMutation } from "@tanstack/react-query";
 import { MaterialIcon } from "@/components/common/MaterialIcon";
 import { ErrorState } from "@/components/common/UIStates";
 import {
   apiRequest,
-  getCookieAccessToken,
+  clearAuthSession,
+  enableGuestSession,
   getCookieAuthUser,
   saveAuthSession,
   type AuthUser,
@@ -21,10 +21,15 @@ export function VerifyEmailForm() {
 
   const initialEmail =
     searchParams.get("email") || storedUser?.email || "";
+  const isResumedSignup = searchParams.get("resumed") === "1";
 
   const [email] = useState(initialEmail);
   const [code, setCode] = useState("");
-  const [resendMessage, setResendMessage] = useState<string | null>(null);
+  const [resendMessage, setResendMessage] = useState<string | null>(
+    isResumedSignup
+      ? "Welcome back — your account is still waiting for verification. We sent a fresh 6-digit code to your inbox."
+      : null,
+  );
 
   const verifyMutation = useMutation({
     mutationFn: async () =>
@@ -41,9 +46,8 @@ export function VerifyEmailForm() {
         },
       }),
     onSuccess: (res) => {
-      const currentToken = getCookieAccessToken();
-      if (currentToken && res.user) {
-        saveAuthSession(currentToken, res.user);
+      if (res.user) {
+        saveAuthSession(null, res.user);
       }
       router.push(res.next_step || "/onboarding");
     },
@@ -67,6 +71,33 @@ export function VerifyEmailForm() {
     },
   });
 
+  const handleBackToSignup = async () => {
+    try {
+      await apiRequest("/auth/logout", {
+        method: "POST",
+        silentErrorToast: true,
+      });
+    } catch {
+      // Clear local session even if backend logout fails
+    }
+    clearAuthSession();
+    router.push("/auth?mode=signup");
+  };
+
+  const handleExploreAsGuest = async () => {
+    try {
+      await apiRequest("/auth/logout", {
+        method: "POST",
+        silentErrorToast: true,
+      });
+    } catch {
+      // Clear local session even if backend logout fails
+    }
+    clearAuthSession();
+    enableGuestSession();
+    router.push("/feed");
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (code.trim().length !== 6 || verifyMutation.isPending) return;
@@ -85,13 +116,14 @@ export function VerifyEmailForm() {
       <div className="flex flex-col w-full max-w-107.5 mx-auto px-4 pb-8">
         {/* Top Bar */}
         <header className="flex items-center justify-between py-2">
-          <Link
-            href="/auth"
+          <button
+            type="button"
+            onClick={handleBackToSignup}
             aria-label="Back to Sign Up"
-            className="w-12 h-12 rounded-full bg-surface-container flex items-center justify-center text-primary-dark transition-colors active:bg-surface-container-high"
+            className="w-12 h-12 rounded-full bg-surface-container flex items-center justify-center text-primary-dark transition-colors active:bg-surface-container-high cursor-pointer"
           >
             <MaterialIcon name="arrow_back" className="text-xl" />
-          </Link>
+          </button>
           <div className="flex items-center gap-1.5 opacity-80">
             <MaterialIcon
               name="verified_user"
@@ -202,26 +234,35 @@ export function VerifyEmailForm() {
           </button>
         </form>
 
-        {/* Resend & Skip Controls */}
+        {/* Resend & Escape Controls */}
         <div className="mt-6 flex flex-col items-center gap-3 text-center">
-          <p className="text-[13px] leading-4.5 text-on-surface-variant">
+          <p className="text-sm leading-5 text-on-surface-variant">
             Didn&apos;t receive the code?
             <button
               type="button"
               disabled={resendMutation.isPending}
               onClick={() => resendMutation.mutate()}
-              className="text-xs leading-4 text-primary-dark font-semibold hover:underline ml-1.5 cursor-pointer"
+              className="text-sm leading-5 text-primary-dark font-semibold hover:underline ml-1.5 cursor-pointer"
             >
               {resendMutation.isPending ? "Sending..." : "Resend 6-digit code"}
             </button>
           </p>
 
-          <Link
-            href="/onboarding"
-            className="text-xs leading-4 text-outline hover:text-on-surface-variant transition-colors"
+          <button
+            type="button"
+            onClick={handleBackToSignup}
+            className="min-h-12 px-4 text-sm leading-5 font-medium text-primary-dark hover:underline transition-colors cursor-pointer"
           >
-            Verify later &amp; choose topics now
-          </Link>
+            Wrong email? Go back to Sign Up
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExploreAsGuest}
+            className="min-h-12 px-4 text-sm leading-5 text-on-surface-variant hover:text-on-surface transition-colors cursor-pointer"
+          >
+            Explore feed as guest for now
+          </button>
         </div>
       </div>
     </main>
