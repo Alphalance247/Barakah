@@ -32,7 +32,11 @@ export function WelcomeHero() {
         const res = await apiRequest<{
           authenticated: boolean;
           user: AuthUser | null;
-        }>("/auth/session", { method: "GET", timeout: 5000 });
+        }>("/auth/session", {
+          method: "GET",
+          timeout: 5000,
+          silentErrorToast: true,
+        });
 
         if (!isMounted) return;
 

@@ -7,6 +7,7 @@ import { MaterialIcon } from "@/components/common/MaterialIcon";
 import { VerificationProgressView } from "@/components/moderation";
 import { MAX_CLIP_DURATION_SECONDS } from "@/constants/barakah";
 import { apiRequest } from "@/lib/apiClient";
+import { showErrorToast } from "@/lib/errorToast";
 
 export interface UploadedMediaItem {
   id: string;
@@ -85,7 +86,6 @@ export function SubmitClipForm() {
   const [aiAudioTranscription, setAiAudioTranscription] = useState(true);
   const [submittedClipId, setSubmittedClipId] = useState<string | null>(null);
   const [uploadProgressNote, setUploadProgressNote] = useState<string | null>(null);
-  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const activeItem =
     mediaItems.find((item) => item.id === selectedId) ?? mediaItems[0] ?? null;
@@ -97,13 +97,13 @@ export function SubmitClipForm() {
     );
 
     if (files.length === 0) {
-      setPickerError("Please choose an image or video file from your device.");
+      showErrorToast("Please choose an image or video file from your device.");
       return;
     }
 
     const oversized = files.find((f) => f.size > MAX_UPLOAD_BYTES);
     if (oversized) {
-      setPickerError("File must be 50 MB or smaller.");
+      showErrorToast("File must be 50 MB or smaller.");
       return;
     }
 
@@ -326,7 +326,6 @@ export function SubmitClipForm() {
       });
     },
     onSuccess: (res) => {
-      setSubmitError(null);
       setUploadProgressNote(null);
       setSubmittedClipId(res.submission_id);
       setStep("checking");
@@ -335,7 +334,7 @@ export function SubmitClipForm() {
     },
     onError: (err) => {
       setUploadProgressNote(null);
-      setSubmitError(
+      showErrorToast(
         err instanceof Error
           ? err.message
           : "Upload failed. Please check your file (<= 50 MB) and connection, then try again."
@@ -353,13 +352,11 @@ export function SubmitClipForm() {
     setAudioTrack("");
     setLocationName("");
     setSubmittedClipId(null);
-    setSubmitError(null);
     setStep("picker");
   };
 
   const handleShareSubmit = () => {
     if (submitClipMutation.isPending) return;
-    setSubmitError(null);
     submitClipMutation.mutate();
   };
 
@@ -1305,14 +1302,6 @@ export function SubmitClipForm() {
 
             {/* Final Submission & Intention Anchor */}
             <div className="flex flex-col gap-2 pt-2">
-              {submitError && (
-                <div
-                  role="alert"
-                  className="px-4 py-3 rounded-xl bg-error/10 border border-error/25 text-error text-xs leading-4.5 font-medium"
-                >
-                  {submitError}
-                </div>
-              )}
               <button
                 onClick={handleShareSubmit}
                 disabled={submitClipMutation.isPending}

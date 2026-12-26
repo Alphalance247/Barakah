@@ -1,7 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  MutationCache,
+  QueryCache,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
+import { GlobalErrorToast } from "@/components/common/GlobalErrorToast";
+import { showErrorToast } from "@/lib/errorToast";
 
 interface QueryProviderProps {
   children: React.ReactNode;
@@ -11,6 +18,20 @@ export function QueryProvider({ children }: QueryProviderProps) {
   const [queryClient] = useState(
     () =>
       new QueryClient({
+        queryCache: new QueryCache({
+          onError: (error) => {
+            if (error instanceof Error && error.message) {
+              showErrorToast(error.message);
+            }
+          },
+        }),
+        mutationCache: new MutationCache({
+          onError: (error) => {
+            if (error instanceof Error && error.message) {
+              showErrorToast(error.message);
+            }
+          },
+        }),
         defaultOptions: {
           queries: {
             staleTime: 0,
@@ -26,6 +47,9 @@ export function QueryProvider({ children }: QueryProviderProps) {
   );
 
   return (
-    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    <QueryClientProvider client={queryClient}>
+      {children}
+      <GlobalErrorToast />
+    </QueryClientProvider>
   );
 }

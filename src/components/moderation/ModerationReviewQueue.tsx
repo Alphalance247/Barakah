@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { MaterialIcon } from "@/components/common/MaterialIcon";
 import { apiRequest } from "@/lib/apiClient";
+import { showErrorToast } from "@/lib/errorToast";
 
 interface ReviewMediaItem {
   id: string;
@@ -130,7 +131,6 @@ export function ModerationReviewQueue() {
   const [reviewerNote, setReviewerNote] = useState("");
   const [issueStrike, setIssueStrike] = useState(false);
   const [feedbackBanner, setFeedbackBanner] = useState<string | null>(null);
-  const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
   const tasksQuery = useQuery<ReviewTasksResponse>({
     queryKey: ["moderation-review-tasks", kindFilter],
@@ -168,7 +168,6 @@ export function ModerationReviewQueue() {
     setIssueStrike(Boolean(task.proposed.strike_recommended));
     setUserNote("");
     setReviewerNote("");
-    setErrorBanner(null);
   };
 
   // Sync form inputs cleanly during render whenever the active task changes (no setState-in-effect)
@@ -185,7 +184,6 @@ export function ModerationReviewQueue() {
     setIssueStrike(Boolean(selectedTask.proposed.strike_recommended));
     setUserNote("");
     setReviewerNote("");
-    setErrorBanner(null);
   }
 
   const decideMutation = useMutation({
@@ -209,13 +207,12 @@ export function ModerationReviewQueue() {
       });
     },
     onSuccess: (res) => {
-      setErrorBanner(null);
       setFeedbackBanner(`Decision saved — clip is now ${res.clip_status}.`);
       queryClient.invalidateQueries({ queryKey: ["moderation-review-tasks"] });
       window.setTimeout(() => setFeedbackBanner(null), 3200);
     },
     onError: (err) => {
-      setErrorBanner(
+      showErrorToast(
         err instanceof Error
           ? err.message
           : "Could not save decision. Please check required fields."
@@ -319,15 +316,6 @@ export function ModerationReviewQueue() {
             className="rounded-2xl bg-primary-fixed/40 text-primary-dark px-4 py-3 text-base font-semibold"
           >
             {feedbackBanner}
-          </div>
-        )}
-
-        {errorBanner && (
-          <div
-            role="alert"
-            className="rounded-2xl bg-error/10 border border-error/25 text-error px-4 py-3 text-base font-medium"
-          >
-            {errorBanner}
           </div>
         )}
 

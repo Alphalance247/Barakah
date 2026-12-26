@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { MaterialIcon } from "@/components/common/MaterialIcon";
 import { apiRequest } from "@/lib/apiClient";
+import { showErrorToast } from "@/lib/errorToast";
 
 type ReportCategory =
   | "NOT_ISLAMIC"
@@ -41,7 +42,6 @@ export function ReportClipSheet({
 }: ReportClipSheetProps) {
   const [category, setCategory] = useState<ReportCategory>("NOT_ISLAMIC");
   const [note, setNote] = useState("");
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const reportMutation = useMutation({
     mutationFn: () =>
@@ -62,7 +62,7 @@ export function ReportClipSheet({
       onClose();
     },
     onError: (err) => {
-      setErrorMsg(
+      showErrorToast(
         err instanceof Error
           ? err.message
           : "Could not send your report right now. Please try again."
@@ -141,12 +141,6 @@ export function ReportClipSheet({
             className="w-full rounded-xl bg-surface-container-low border border-outline-variant/40 p-3 text-base text-on-surface focus:outline-none focus:ring-2 focus:ring-primary-dark/30"
           />
         </div>
-
-        {errorMsg && (
-          <p role="alert" className="text-sm text-error font-medium">
-            {errorMsg}
-          </p>
-        )}
 
         <div className="flex gap-2 pt-1">
           <button

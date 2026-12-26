@@ -9,6 +9,7 @@
  * - Tokens and session data are stored strictly inside First-Party/HttpOnly Cookies (never `localStorage`).
  */
 import axios, { AxiosError, type AxiosRequestConfig } from "axios";
+import { showErrorToast } from "./errorToast";
 
 const DEFAULT_DEV_BACKEND_ORIGIN = "http://localhost:8000";
 const DEFAULT_PROD_BACKEND_ORIGIN =
@@ -274,17 +275,27 @@ export function parseApiError(error: unknown): ApiClientError {
   );
 }
 
+export interface ApiRequestConfig extends AxiosRequestConfig {
+  /** Suppresses the automatic global error toast (used for silent background checks like `/auth/session`). */
+  silentErrorToast?: boolean;
+}
+
 export async function apiRequest<T>(
   endpoint: string,
-  config: AxiosRequestConfig = {}
+  config: ApiRequestConfig = {}
 ): Promise<T> {
+  const { silentErrorToast = false, ...axiosConfig } = config;
   try {
     const response = await apiClient.request<T>({
       url: endpoint,
-      ...config,
+      ...axiosConfig,
     });
     return response.data;
   } catch (error) {
-    throw parseApiError(error);
+    const parsed = parseApiError(error);
+    if (!silentErrorToast) {
+      showErrorToast(parsed.message);
+    }
+    throw parsed;
   }
 }

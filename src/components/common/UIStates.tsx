@@ -1,6 +1,8 @@
 "use client";
 
+import { useEffect } from "react";
 import Link from "next/link";
+import { showErrorToast } from "@/lib/errorToast";
 import { MaterialIcon } from "./MaterialIcon";
 
 /* ============================================================================
@@ -193,30 +195,24 @@ export function ErrorState({
   retryLabel = "Try again",
   compact = false,
 }: ErrorStateProps) {
-  /* Compact: a single quiet inline strip for form-level errors — the message
-     carries the meaning, so no emblem, heading, or filled button. */
+  useEffect(() => {
+    if (message) {
+      showErrorToast(message);
+    }
+  }, [message]);
+
+  /* Compact form-level errors surface cleanly via the global error toast. */
   if (compact) {
+    if (!onRetry) return null;
     return (
-      <div
-        role="alert"
-        className="w-full min-h-12 flex items-center gap-2.5 rounded-2xl bg-error-container/50 border border-error/15 pl-3.5 pr-1.5 py-2 text-left"
-      >
-        <MaterialIcon
-          name="error"
-          className="text-error text-xl shrink-0"
-        />
-        <p className="flex-1 min-w-0 text-base leading-6 text-on-error-container font-medium">
-          {message}
-        </p>
-        {onRetry && (
-          <button
-            type="button"
-            onClick={onRetry}
-            className="shrink-0 min-h-12 px-4 rounded-full text-base leading-6 font-semibold text-error hover:bg-error/10 active:scale-95 transition-all cursor-pointer"
-          >
-            {retryLabel}
-          </button>
-        )}
+      <div className="w-full flex justify-end">
+        <button
+          type="button"
+          onClick={onRetry}
+          className="min-h-12 px-4 rounded-full text-base leading-6 font-semibold text-primary-dark hover:bg-surface-container active:scale-95 transition-all cursor-pointer"
+        >
+          {retryLabel}
+        </button>
       </div>
     );
   }

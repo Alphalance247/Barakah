@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { MaterialIcon } from "@/components/common/MaterialIcon";
 import { apiRequest } from "@/lib/apiClient";
+import { showErrorToast } from "@/lib/errorToast";
 import type { RejectionFeedback } from "./types";
 
 interface RejectionFeedbackSheetProps {
@@ -40,7 +41,6 @@ export function RejectionFeedbackSheet({
   const [showAppealForm, setShowAppealForm] = useState(false);
   const [appealMessage, setAppealMessage] = useState("");
   const [appealSuccess, setAppealSuccess] = useState<string | null>(null);
-  const [appealError, setAppealError] = useState<string | null>(null);
 
   const appealMutation = useMutation({
     mutationFn: async () => {
@@ -53,7 +53,6 @@ export function RejectionFeedbackSheet({
       );
     },
     onSuccess: (res) => {
-      setAppealError(null);
       setAppealSuccess(
         res.message ||
           "Your request for a second review has been sent to another reviewer."
@@ -64,7 +63,7 @@ export function RejectionFeedbackSheet({
       onAppealSubmitted?.();
     },
     onError: (err) => {
-      setAppealError(
+      showErrorToast(
         err instanceof Error
           ? err.message
           : "Could not send your appeal right now. Please try again."
@@ -288,11 +287,6 @@ export function RejectionFeedbackSheet({
             <span>Reviewed by a different team member</span>
             <span>{appealMessage.length}/300</span>
           </div>
-          {appealError && (
-            <p role="alert" className="text-sm text-error font-medium">
-              {appealError}
-            </p>
-          )}
           <div className="flex flex-wrap gap-2 pt-1">
             <button
               type="button"

@@ -77,7 +77,7 @@ export function ProtectedRoute({
         const res = await apiRequest<{
           authenticated: boolean;
           user: AuthUser | null;
-        }>("/auth/session", { method: "GET" });
+        }>("/auth/session", { method: "GET", silentErrorToast: true });
 
         if (!isMounted) return;
 
