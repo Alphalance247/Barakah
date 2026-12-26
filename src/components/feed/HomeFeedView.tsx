@@ -38,6 +38,7 @@ import {
   useRealtimeInteractions,
   type RealtimeInteractionEvent,
 } from "@/hooks/useRealtimeInteractions";
+import { useSingleStepReelWheel } from "@/hooks/useSingleStepReelWheel";
 
 export interface BackendFeedClip {
   id: string;
@@ -121,7 +122,7 @@ function InstagramReelShimmerSlide({
   label?: string;
 }) {
   return (
-    <div className="snap-start shrink-0 relative w-full h-dvh overflow-hidden bg-black select-none flex flex-col justify-between">
+    <div className="snap-start snap-always shrink-0 relative w-full h-dvh overflow-hidden bg-black select-none flex flex-col justify-between">
       {/* Subtle Ambient Shimmer Backdrop */}
       <div className="absolute inset-0 bg-linear-to-b from-zinc-900/90 via-zinc-950 to-black animate-pulse" />
 
@@ -755,7 +756,7 @@ export function SingleReelStage({
       .toUpperCase() || "B";
 
   return (
-    <div className="snap-start shrink-0 relative w-full h-dvh overflow-hidden bg-black select-none">
+    <div className="snap-start snap-always shrink-0 relative w-full h-dvh overflow-hidden bg-black select-none">
       {/* Backend HTTP 206 Byte-Range / CDN Video Player */}
       <video
         ref={videoRef}
@@ -1300,9 +1301,6 @@ export function HomeFeedView({
   const [alignedTabKey, setAlignedTabKey] = useState<string>("");
   const [appliedFocusId, setAppliedFocusId] = useState<string>("");
   const reportedSlotsRef = useRef<Set<number>>(new Set());
-  const pullStartYRef = useRef<number | null>(null);
-  const wheelPullAccumRef = useRef(0);
-  const wheelResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
@@ -1557,76 +1555,25 @@ export function HomeFeedView({
     showToast,
   ]);
 
-  const handleScrollerTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
-    const container = scrollerRef.current;
-    if (
-      !container ||
-      mode !== "feed" ||
-      isRefreshingFeed ||
-      activeClipIndex !== 0 ||
-      container.scrollTop > 2
-    ) {
-      pullStartYRef.current = null;
-      return;
-    }
-    pullStartYRef.current = e.touches[0]?.clientY ?? null;
-  };
+  const handleTopPullChange = useCallback(
+    (distance: number) => {
+      if (isRefreshingFeed) return;
+      setPullDistance(distance);
+    },
+    [isRefreshingFeed]
+  );
 
-  const handleScrollerTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (pullStartYRef.current === null || isRefreshingFeed) return;
-    const container = scrollerRef.current;
-    if (!container || container.scrollTop > 2) {
-      pullStartYRef.current = null;
-      setPullDistance(0);
-      return;
-    }
-    const deltaY = (e.touches[0]?.clientY ?? 0) - pullStartYRef.current;
-    if (deltaY > 0) {
-      setPullDistance(Math.min(92, deltaY * 0.48));
-    } else {
-      setPullDistance(0);
-    }
-  };
-
-  const handleScrollerTouchEnd = () => {
-    if (pullStartYRef.current === null) return;
-    pullStartYRef.current = null;
-    if (pullDistance >= 58) {
-      void handlePullToRefresh();
-    } else {
-      setPullDistance(0);
-    }
-  };
-
-  const handleScrollerWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    const container = scrollerRef.current;
-    if (
-      !container ||
-      mode !== "feed" ||
-      isRefreshingFeed ||
-      activeClipIndex !== 0 ||
-      container.scrollTop > 2
-    ) {
-      return;
-    }
-    if (e.deltaY < 0) {
-      wheelPullAccumRef.current += Math.abs(e.deltaY);
-      setPullDistance(Math.min(84, wheelPullAccumRef.current * 0.45));
-
-      if (wheelResetTimerRef.current) {
-        clearTimeout(wheelResetTimerRef.current);
-      }
-      if (wheelPullAccumRef.current >= 145) {
-        wheelPullAccumRef.current = 0;
+  const handleTopPullRelease = useCallback(
+    (distance: number) => {
+      if (isRefreshingFeed) return;
+      if (distance >= 58) {
         void handlePullToRefresh();
-        return;
+      } else {
+        setPullDistance(0);
       }
-      wheelResetTimerRef.current = setTimeout(() => {
-        wheelPullAccumRef.current = 0;
-        setPullDistance((curr) => (isRefreshingFeed ? curr : 0));
-      }, 320);
-    }
-  };
+    },
+    [isRefreshingFeed, handlePullToRefresh]
+  );
 
   // Idempotent slot-based watched mutation (scrolling back never double-counts)
   const markWatchedMutation = useMutation({
@@ -1790,18 +1737,10 @@ export function HomeFeedView({
     router.push("/auth?mode=login&next=/feed");
   }, [router]);
 
-  const handleScroll = () => {
-    const container = scrollerRef.current;
-    if (!container || visibleClips.length === 0) return;
-    const cardHeight = container.clientHeight;
-    if (cardHeight <= 0) return;
-
-    const newIndex = Math.round(container.scrollTop / cardHeight);
-    if (newIndex !== activeClipIndex && newIndex >= 0) {
-      // If user swiped onto the trailing slide (index === visibleClips.length):
-      // - If `hasNextPage` is true, they landed on the Instagram Shimmer slide while next 10 load
-      // - If `hasNextPage` is false, they glided onto the final All Caught Up slide (mark final clip watched!)
-      if (newIndex >= visibleClips.length) {
+  const handleStepToIndex = useCallback(
+    (nextIndex: number) => {
+      if (visibleClips.length === 0 || nextIndex < 0) return;
+      if (nextIndex >= visibleClips.length) {
         const finalClip = visibleClips[visibleClips.length - 1];
         if (!hasNextPage && finalClip) {
           handleClipWatched(finalClip.id, finalClip.slot_index);
@@ -1810,11 +1749,33 @@ export function HomeFeedView({
         }
         setActiveClipIndex(visibleClips.length);
       } else {
-        savedScrollIndexByTab[feedTab] = newIndex;
-        setActiveClipIndex(newIndex);
+        savedScrollIndexByTab[feedTab] = nextIndex;
+        setActiveClipIndex(nextIndex);
       }
-    }
-  };
+    },
+    [
+      visibleClips,
+      hasNextPage,
+      isFetchingNextPage,
+      handleClipWatched,
+      fetchNextPage,
+      feedTab,
+    ]
+  );
+
+  useSingleStepReelWheel({
+    scrollerRef,
+    activeIndex: activeClipIndex,
+    maxIndex: visibleClips.length,
+    enabled: mode === "feed" && visibleClips.length > 0,
+    rebindKey: `${feedTab}-${deckVersion}-${visibleClips.length > 0 ? 1 : 0}`,
+    onStepToIndex: handleStepToIndex,
+    onTopPullChange: handleTopPullChange,
+    onTopPullRelease: handleTopPullRelease,
+    onTopPullTrigger: () => {
+      void handlePullToRefresh();
+    },
+  });
 
   // 1. Direct Caught-Up Entry (when user opens `/feed` after all slots for today are already completed)
   if (
@@ -1994,18 +1955,11 @@ export function HomeFeedView({
         </div>
       )}
 
-      {/* Full-Viewport Vertical Infinite-Scroll Snap Scroller */}
+      {/* Full-Viewport Vertical Single-Step Reels Scroller (strictly 1 clip per gesture) */}
       <div
         key={`${feedTab}-${deckVersion}`}
         ref={scrollerRef}
-        onScroll={handleScroll}
-        onTouchStart={handleScrollerTouchStart}
-        onTouchMove={handleScrollerTouchMove}
-        onTouchEnd={handleScrollerTouchEnd}
-        onWheel={handleScrollerWheel}
-        className={`w-full max-w-120 mx-auto h-dvh snap-y snap-mandatory flex flex-col bg-black no-scrollbar overscroll-y-contain ${
-          mode === "comments" ? "overflow-y-hidden" : "overflow-y-auto"
-        }`}
+        className="w-full max-w-120 mx-auto h-dvh overflow-y-hidden touch-none flex flex-col bg-black no-scrollbar overscroll-y-contain"
       >
         {visibleClips.map((clip, idx) => {
           const displaySlotNumber =
@@ -2069,7 +2023,7 @@ export function HomeFeedView({
             - Calm 'All Caught Up' Sanctuary Card once the finite Daily Deck ends (`!hasNextPage`) */}
         {hasNextPage ? (
           isFetchNextPageError ? (
-            <div className="snap-start shrink-0 relative w-full h-dvh bg-black flex flex-col items-center justify-center px-6 text-center pb-20">
+            <div className="snap-start snap-always shrink-0 relative w-full h-dvh bg-black flex flex-col items-center justify-center px-6 text-center pb-20">
               <div className="w-14 h-14 rounded-full bg-white/10 border border-white/15 flex items-center justify-center text-secondary-container mb-3">
                 <MaterialIcon name="wifi_off" className="text-2xl" />
               </div>
@@ -2096,7 +2050,10 @@ export function HomeFeedView({
             <InstagramReelShimmerSlide label="Loading next 10 reflections..." />
           )
         ) : (
-          <div className="snap-start shrink-0 w-full h-dvh overflow-y-auto bg-surface text-on-surface pt-6 pb-28">
+          <div
+            data-inner-scroll="true"
+            className="snap-start snap-always shrink-0 w-full h-dvh overflow-y-auto touch-pan-y bg-surface text-on-surface pt-6 pb-28"
+          >
             <AllCaughtUpView
               watchedCount={
                 totalWatchedToday > 0 ? totalWatchedToday : totalDeckCount

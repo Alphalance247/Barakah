@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { SingleReelStage, type BackendFeedClip } from "@/components/feed";
+import { useSingleStepReelWheel } from "@/hooks/useSingleStepReelWheel";
 import { CommentsSheet } from "@/components/comments";
 import { BottomNav } from "@/components/layout/BottomNav";
 import { TopHeader } from "@/components/layout/TopHeader";
@@ -122,21 +123,18 @@ export function LibraryWatchView({
     watchQuery.data?.back_href ||
     (source === "popular_page" ? "/library/popular" : "/library");
 
-  const handleScroll = () => {
-    const container = scrollerRef.current;
-    if (!container || visibleClips.length === 0) return;
-    const cardHeight = container.clientHeight;
-    if (cardHeight <= 0) return;
-
-    const newIndex = Math.round(container.scrollTop / cardHeight);
-    if (
-      newIndex !== activeClipIndex &&
-      newIndex >= 0 &&
-      newIndex < visibleClips.length
-    ) {
-      setActiveClipIndex(newIndex);
-    }
-  };
+  useSingleStepReelWheel({
+    scrollerRef,
+    activeIndex: activeClipIndex,
+    maxIndex: Math.max(0, visibleClips.length - 1),
+    enabled:
+      !watchQuery.isPending &&
+      !watchQuery.isError &&
+      mode === "watch" &&
+      visibleClips.length > 0,
+    rebindKey: `${source}-${visibleClips.length > 0 ? 1 : 0}`,
+    onStepToIndex: setActiveClipIndex,
+  });
 
   const handleAdvanceOrCalmEnd = (nextIdx: number) => {
     if (nextIdx >= visibleClips.length) {
@@ -217,13 +215,10 @@ export function LibraryWatchView({
         </div>
       )}
 
-      {/* Full-Viewport Vertical Library Bookshelf Snap Scroller (100% Quota-Exempt) */}
+      {/* Full-Viewport Vertical Library Bookshelf Single-Step Scroller (100% Quota-Exempt) */}
       <div
         ref={scrollerRef}
-        onScroll={handleScroll}
-        className={`w-full max-w-120 mx-auto h-dvh snap-y snap-mandatory flex flex-col bg-black no-scrollbar ${
-          mode === "comments" ? "overflow-y-hidden" : "overflow-y-auto"
-        }`}
+        className="w-full max-w-120 mx-auto h-dvh overflow-y-hidden touch-none overscroll-y-contain flex flex-col bg-black no-scrollbar"
       >
         {visibleClips.map((clip, idx) => (
           <SingleReelStage
