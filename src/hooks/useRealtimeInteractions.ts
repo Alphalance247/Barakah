@@ -2,7 +2,12 @@
 
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { API_BASE_URL, isUserAuthenticated } from "@/lib/apiClient";
+import {
+  API_BASE_URL,
+  ApiClientError,
+  apiRequest,
+  isUserAuthenticated,
+} from "@/lib/apiClient";
 
 export type RealtimeEventType =
   | "clip_liked"
@@ -28,8 +33,10 @@ let sharedBroadcast: BroadcastChannel | null = null;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let pingInterval: ReturnType<typeof setInterval> | null = null;
 let reconnectAttempt = 0;
+let isConnecting = false;
 let socketIsLive = false;
 let lastSeenServerSeq = 0;
+const MAX_RECONNECT_ATTEMPTS = 5;
 
 const eventListeners = new Set<(ev: RealtimeInteractionEvent) => void>();
 const statusListeners = new Set<(live: boolean) => void>();
@@ -42,18 +49,20 @@ function notifySocketStatus(live: boolean) {
 function scheduleReconnect() {
   if (typeof window === "undefined") return;
   if (reconnectTimer || eventListeners.size === 0) return;
+  if (reconnectAttempt >= MAX_RECONNECT_ATTEMPTS) return;
 
-  const delayMs = Math.min(15000, 1500 * Math.pow(2, reconnectAttempt));
-  reconnectAttempt = Math.min(reconnectAttempt + 1, 5);
+  const delayMs = Math.min(20000, 1500 * Math.pow(2, reconnectAttempt));
+  reconnectAttempt += 1;
   reconnectTimer = setTimeout(() => {
     reconnectTimer = null;
-    connectWebSocket();
+    void connectWebSocket();
   }, delayMs);
 }
 
-function connectWebSocket() {
+async function connectWebSocket() {
   if (typeof window === "undefined" || typeof WebSocket === "undefined") return;
   if (!isUserAuthenticated()) return;
+  if (isConnecting) return;
   if (
     sharedSocket &&
     (sharedSocket.readyState === WebSocket.OPEN ||
@@ -62,13 +71,40 @@ function connectWebSocket() {
     return;
   }
 
+  isConnecting = true;
   try {
+    // Obtain a short-lived 60s WebSocket handshake ticket so cross-site WSS
+    // connections (e.g. Vercel -> Railway) authenticate reliably even when
+    // browsers block third-party cookies on WebSocket upgrades.
+    let ticket = "";
+    try {
+      const ticketRes = await apiRequest<{ ticket: string }>("/auth/ws-ticket", {
+        method: "POST",
+        silentErrorToast: true,
+      });
+      ticket = ticketRes.ticket || "";
+    } catch (err) {
+      // Stop immediately if session is unauthenticated or email unverified
+      if (
+        err instanceof ApiClientError &&
+        (err.statusCode === 401 || err.statusCode === 403)
+      ) {
+        return;
+      }
+      // Transient error or older backend without /ws-ticket: try cookie-based connect once
+    }
+
+    if (!isUserAuthenticated() || eventListeners.size === 0) return;
+
     const wsBase = API_BASE_URL.startsWith("http")
       ? API_BASE_URL.replace(/^http/i, "ws").replace(/\/api\/v1\/?$/i, "")
       : `${window.location.protocol === "https:" ? "wss:" : "ws:"}//${
           window.location.host
         }`;
-    const ws = new WebSocket(`${wsBase}/ws/interactions/`);
+    const wsUrl = ticket
+      ? `${wsBase}/ws/interactions/?ticket=${encodeURIComponent(ticket)}`
+      : `${wsBase}/ws/interactions/`;
+    const ws = new WebSocket(wsUrl);
     sharedSocket = ws;
 
     ws.onopen = () => {
@@ -141,6 +177,8 @@ function connectWebSocket() {
     sharedSocket = null;
     notifySocketStatus(false);
     scheduleReconnect();
+  } finally {
+    isConnecting = false;
   }
 }
 
@@ -156,7 +194,7 @@ function ensureRealtimeChannel() {
     };
   }
 
-  connectWebSocket();
+  void connectWebSocket();
 }
 
 export function emitLocalRealtimeEvent(

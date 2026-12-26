@@ -9,9 +9,9 @@ interface UseSingleStepReelWheelOptions {
   enabled: boolean;
   /** Re-binds listeners when the scroller DOM node mounts/remounts. */
   rebindKey?: string | number;
-  /** Called immediately when a single-step gesture commits to a new slide index. */
+  /** Called when the user moves to a new slide index (via touch snap, wheel, or keyboard). */
   onStepToIndex: (nextIndex: number) => void;
-  /** Optional pull-to-refresh callbacks when dragging/scrolling up at slide 0. */
+  /** Optional pull-to-refresh callbacks when pulling down at slide 0. */
   onTopPullChange?: (distance: number) => void;
   onTopPullRelease?: (distance: number) => void;
   onTopPullTrigger?: () => void;
@@ -22,26 +22,19 @@ const WHEEL_MIN_COOLDOWN_MS = 220;
 const WHEEL_QUIET_GAP_MS = 120;
 const WHEEL_IDLE_RESET_MS = 120;
 const SNAP_ANIMATION_MS = 155;
-const TOUCH_AXIS_LOCK_PX = 6;
 
 function easeOutCubic(t: number): number {
   return 1 - Math.pow(1 - t, 3);
 }
 
 /**
- * Deterministic 1-clip-per-gesture vertical Reels navigator for touch, wheel/trackpad,
- * and keyboard arrows.
- *
- * Designed to pair with `overflow-y-hidden` on the scroller so browser momentum
- * can NEVER skip past multiple clips in one flick or forceful swipe:
- * - Touch swipe: 1:1 live finger tracking clamped strictly within +/- 1 slide,
- *   committing at most +/- 1 clip on release with a smooth 230ms ease-out snap.
- * - Wheel / trackpad: stays locked until the ENTIRE inertial wheel stream ends
- *   (180ms quiet gap + minimum cooldown), so a long trackpad flick triggers
- *   strictly ONE clip change instead of cascading through clips 6 -> 7 -> 8.
- * - Inner scrollables marked `data-inner-scroll="true"` (e.g. All Caught Up)
- *   scroll natively inside themselves, and only step back to the previous clip
- *   when scrolling/swiping up at their very top.
+ * Hybrid single-step Reels navigator:
+ * - Mobile / Touch: lets the OS GPU compositor handle 60/120fps native touch scrolling
+ *   paired with CSS `snap-y snap-mandatory` + `scroll-snap-stop: always` (`snap-always`),
+ *   giving silky-smooth Instagram-feel swiping with zero main-thread jank and strict
+ *   1-clip stop per swipe. Only observes top-of-feed pull-to-refresh passively.
+ * - Desktop Wheel / Trackpad & Keyboard: intercepts wheel bursts with an inertia-draining
+ *   lock so 1 flick = strictly 1 clip, animated smoothly over 155ms.
  */
 export function useSingleStepReelWheel({
   scrollerRef,
@@ -62,6 +55,7 @@ export function useSingleStepReelWheel({
   const onTopPullTriggerRef = useRef(onTopPullTrigger);
 
   const animFrameRef = useRef<number | null>(null);
+  const isProgrammaticAnimatingRef = useRef(false);
   const wheelLockedRef = useRef(false);
   const wheelMinUnlockAtRef = useRef(0);
   const wheelLastDirRef = useRef<number>(0);
@@ -97,6 +91,10 @@ export function useSingleStepReelWheel({
         cancelAnimationFrame(animFrameRef.current);
         animFrameRef.current = null;
       }
+      if (isProgrammaticAnimatingRef.current) {
+        isProgrammaticAnimatingRef.current = false;
+        container.style.scrollSnapType = "";
+      }
     };
 
     const animateToIndex = (targetIndex: number) => {
@@ -117,6 +115,9 @@ export function useSingleStepReelWheel({
         return;
       }
 
+      isProgrammaticAnimatingRef.current = true;
+      container.style.scrollSnapType = "none";
+
       const startTime = performance.now();
       const stepFrame = (now: number) => {
         const elapsed = now - startTime;
@@ -126,13 +127,15 @@ export function useSingleStepReelWheel({
           animFrameRef.current = requestAnimationFrame(stepFrame);
         } else {
           container.scrollTop = targetTop;
+          container.style.scrollSnapType = "";
+          isProgrammaticAnimatingRef.current = false;
           animFrameRef.current = null;
         }
       };
       animFrameRef.current = requestAnimationFrame(stepFrame);
     };
 
-    const commitStep = (targetIndex: number) => {
+    const commitProgrammaticStep = (targetIndex: number) => {
       const clamped = Math.max(0, Math.min(maxIndexRef.current, targetIndex));
       if (clamped !== activeIndexRef.current) {
         activeIndexRef.current = clamped;
@@ -159,12 +162,30 @@ export function useSingleStepReelWheel({
       }, WHEEL_QUIET_GAP_MS);
     };
 
-    const findInnerScrollable = (target: EventTarget | null): HTMLElement | null => {
+    const findInnerScrollable = (
+      target: EventTarget | null
+    ): HTMLElement | null => {
       if (!(target instanceof Element)) return null;
       return target.closest<HTMLElement>('[data-inner-scroll="true"]');
     };
 
-    // 1. WHEEL / TRACKPAD HANDLER — drains full inertia burst so 1 flick = strictly 1 clip
+    // 1. NATIVE SCROLL SYNC (tracks mobile GPU-composited touch swipes cleanly)
+    const handleNativeScroll = () => {
+      if (isProgrammaticAnimatingRef.current) return;
+      const cardHeight = container.clientHeight;
+      if (cardHeight <= 0) return;
+
+      const nextIndex = Math.max(
+        0,
+        Math.min(maxIndexRef.current, Math.round(container.scrollTop / cardHeight))
+      );
+      if (nextIndex !== activeIndexRef.current) {
+        activeIndexRef.current = nextIndex;
+        onStepToIndexRef.current(nextIndex);
+      }
+    };
+
+    // 2. DESKTOP WHEEL / TRACKPAD — inertia-draining single-step lock (1 flick = 1 clip)
     const handleWheel = (e: WheelEvent) => {
       if (e.ctrlKey || Math.abs(e.deltaY) < Math.abs(e.deltaX)) {
         return;
@@ -187,6 +208,7 @@ export function useSingleStepReelWheel({
       // Upward pull-to-refresh at clip 0
       if (
         activeIndexRef.current === 0 &&
+        container.scrollTop <= 2 &&
         e.deltaY < 0 &&
         onTopPullChangeRef.current &&
         onTopPullTriggerRef.current
@@ -217,14 +239,12 @@ export function useSingleStepReelWheel({
       const incomingDir = e.deltaY > 0 ? 1 : -1;
 
       if (wheelLockedRef.current) {
-        // Allow deliberate opposite-direction scroll once minimum animation time has passed
         if (
           incomingDir !== wheelLastDirRef.current &&
           now >= wheelMinUnlockAtRef.current
         ) {
           wheelLockedRef.current = false;
         } else {
-          // Keep extending quiet-gap timer while inertia events keep firing
           wheelAccumRef.current = 0;
           scheduleWheelUnlock();
           return;
@@ -246,7 +266,7 @@ export function useSingleStepReelWheel({
       const direction = wheelAccumRef.current > 0 ? 1 : -1;
       wheelAccumRef.current = 0;
 
-      const currentIdx = activeIndexRef.current;
+      const currentIdx = Math.round(container.scrollTop / cardHeight);
       const targetIdx = Math.max(
         0,
         Math.min(maxIndexRef.current, currentIdx + direction)
@@ -258,147 +278,61 @@ export function useSingleStepReelWheel({
       scheduleWheelUnlock();
 
       if (targetIdx !== currentIdx) {
-        commitStep(targetIdx);
+        commitProgrammaticStep(targetIdx);
       }
     };
 
-    // 2. TOUCH SWIPE HANDLER — 1:1 live drag clamped strictly to +/- 1 clip
-    let touchActive = false;
-    let axisLocked: "none" | "vertical" | "horizontal" = "none";
-    let touchStartX = 0;
-    let touchStartY = 0;
-    let touchLastY = 0;
-    let touchStartTime = 0;
-    let touchStartIndex = 0;
-    let touchStartScrollTop = 0;
-    let touchPullDistance = 0;
-    let touchInnerScroll: HTMLElement | null = null;
+    // 3. PASSIVE TOP PULL-TO-REFRESH ON MOBILE (never blocks native touch scrolling!)
+    let pullStartY: number | null = null;
+    let currentPullDistance = 0;
 
     const handleTouchStart = (e: TouchEvent) => {
-      if (e.touches.length !== 1) return;
-      const target = e.target;
-      // Do not hijack drags on the video timeline scrubber
-      if (target instanceof Element && target.closest('[role="progressbar"]')) {
+      cancelAnimation();
+      if (
+        !onTopPullChangeRef.current ||
+        e.touches.length !== 1 ||
+        activeIndexRef.current !== 0 ||
+        container.scrollTop > 2
+      ) {
+        pullStartY = null;
+        currentPullDistance = 0;
         return;
       }
-
-      const touch = e.touches[0];
-      const cardHeight = container.clientHeight;
-      if (cardHeight <= 0) return;
-
-      cancelAnimation();
-      touchActive = true;
-      axisLocked = "none";
-      touchStartX = touch.clientX;
-      touchStartY = touch.clientY;
-      touchLastY = touch.clientY;
-      touchStartTime = Date.now();
-      touchStartIndex = activeIndexRef.current;
-      touchStartScrollTop = touchStartIndex * cardHeight;
-      touchPullDistance = 0;
-      touchInnerScroll = findInnerScrollable(target);
-      // Ensure clean baseline before tracking finger movement
-      container.scrollTop = touchStartScrollTop;
+      pullStartY = e.touches[0].clientY;
+      currentPullDistance = 0;
     };
 
     const handleTouchMove = (e: TouchEvent) => {
-      if (!touchActive || e.touches.length !== 1) return;
-      const touch = e.touches[0];
-      const dx = touch.clientX - touchStartX;
-      const dy = touch.clientY - touchStartY;
-
-      if (axisLocked === "none") {
-        if (Math.abs(dx) < TOUCH_AXIS_LOCK_PX && Math.abs(dy) < TOUCH_AXIS_LOCK_PX) {
-          return;
+      if (pullStartY === null || e.touches.length !== 1) return;
+      if (container.scrollTop > 2) {
+        pullStartY = null;
+        if (currentPullDistance > 0) {
+          currentPullDistance = 0;
+          onTopPullChangeRef.current?.(0);
         }
-        axisLocked = Math.abs(dy) >= Math.abs(dx) ? "vertical" : "horizontal";
-      }
-
-      if (axisLocked !== "vertical") return;
-
-      // Respect inner scrollable slides (e.g. Caught-Up screen) unless pulling past their edge
-      if (touchInnerScroll) {
-        const draggingDownToScrollUp = dy > 0;
-        const draggingUpToScrollDown = dy < 0;
-        const canScrollUp = touchInnerScroll.scrollTop > 2;
-        const canScrollDown =
-          touchInnerScroll.scrollTop + touchInnerScroll.clientHeight <
-          touchInnerScroll.scrollHeight - 2;
-        if (
-          (draggingDownToScrollUp && canScrollUp) ||
-          (draggingUpToScrollDown && canScrollDown)
-        ) {
-          return;
-        }
-      }
-
-      const cardHeight = container.clientHeight;
-      if (cardHeight <= 0) return;
-      touchLastY = touch.clientY;
-
-      // Pull-to-refresh when dragging downward at clip 0
-      if (touchStartIndex === 0 && dy > 0 && onTopPullChangeRef.current) {
-        e.preventDefault();
-        touchPullDistance = Math.min(92, dy * 0.48);
-        onTopPullChangeRef.current(touchPullDistance);
-        container.scrollTop = 0;
         return;
       }
-
-      e.preventDefault();
-
-      // Clamp drag strictly within +/- 92% of a single slide height so 1 swipe can NEVER pass 2 clips
-      let clampedDrag = dy;
-      if (touchStartIndex === 0 && dy > 0) {
-        clampedDrag = Math.min(cardHeight * 0.18, dy * 0.2);
-      } else if (touchStartIndex >= maxIndexRef.current && dy < 0) {
-        clampedDrag = Math.max(-cardHeight * 0.18, dy * 0.2);
-      } else {
-        const maxDrag = cardHeight * 0.92;
-        clampedDrag = Math.max(-maxDrag, Math.min(maxDrag, dy));
+      const dy = e.touches[0].clientY - pullStartY;
+      if (dy > 0) {
+        currentPullDistance = Math.min(92, dy * 0.48);
+        onTopPullChangeRef.current?.(currentPullDistance);
+      } else if (currentPullDistance > 0) {
+        currentPullDistance = 0;
+        onTopPullChangeRef.current?.(0);
       }
-
-      container.scrollTop = Math.max(0, touchStartScrollTop - clampedDrag);
     };
 
     const handleTouchEnd = () => {
-      if (!touchActive) return;
-      touchActive = false;
-
-      if (touchPullDistance > 0 && onTopPullReleaseRef.current) {
-        const finalPull = touchPullDistance;
-        touchPullDistance = 0;
-        onTopPullReleaseRef.current(finalPull);
-        return;
+      if (pullStartY === null) return;
+      pullStartY = null;
+      const releasedPull = currentPullDistance;
+      currentPullDistance = 0;
+      if (releasedPull > 0) {
+        onTopPullReleaseRef.current?.(releasedPull);
       }
-
-      if (axisLocked !== "vertical") return;
-
-      const cardHeight = container.clientHeight;
-      if (cardHeight <= 0) return;
-
-      const dragDistance = touchStartY - touchLastY; // positive = swipe up (next clip)
-      const elapsed = Math.max(1, Date.now() - touchStartTime);
-      const velocity = Math.abs(dragDistance) / elapsed; // px/ms
-
-      const distanceThreshold = Math.min(54, cardHeight * 0.1);
-      const shouldCommit =
-        Math.abs(dragDistance) >= distanceThreshold ||
-        (Math.abs(dragDistance) >= 18 && velocity >= 0.22);
-
-      let targetIndex = touchStartIndex;
-      if (shouldCommit) {
-        if (dragDistance > 0) {
-          targetIndex = Math.min(maxIndexRef.current, touchStartIndex + 1);
-        } else if (dragDistance < 0) {
-          targetIndex = Math.max(0, touchStartIndex - 1);
-        }
-      }
-
-      commitStep(targetIndex);
     };
 
-    // 3. KEYBOARD NAVIGATION (ArrowDown/ArrowUp/PageDown/PageUp) — strictly +/- 1 clip
+    // 4. KEYBOARD NAVIGATION (ArrowDown/ArrowUp/PageDown/PageUp)
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target;
       if (
@@ -413,39 +347,30 @@ export function useSingleStepReelWheel({
 
       if (e.key === "ArrowDown" || e.key === "PageDown") {
         e.preventDefault();
-        commitStep(activeIndexRef.current + 1);
+        commitProgrammaticStep(activeIndexRef.current + 1);
       } else if (e.key === "ArrowUp" || e.key === "PageUp") {
         e.preventDefault();
-        commitStep(activeIndexRef.current - 1);
+        commitProgrammaticStep(activeIndexRef.current - 1);
       }
     };
 
-    // 4. VIEWPORT RESIZE ALIGNMENT — keeps active slide pixel-aligned when mobile URL bar resizes
-    const handleResize = () => {
-      cancelAnimation();
-      const cardHeight = container.clientHeight;
-      if (cardHeight > 0) {
-        container.scrollTop = activeIndexRef.current * cardHeight;
-      }
-    };
-
+    container.addEventListener("scroll", handleNativeScroll, { passive: true });
     container.addEventListener("wheel", handleWheel, { passive: false });
     container.addEventListener("touchstart", handleTouchStart, { passive: true });
-    container.addEventListener("touchmove", handleTouchMove, { passive: false });
+    container.addEventListener("touchmove", handleTouchMove, { passive: true });
     container.addEventListener("touchend", handleTouchEnd, { passive: true });
     container.addEventListener("touchcancel", handleTouchEnd, { passive: true });
     window.addEventListener("keydown", handleKeyDown);
-    window.addEventListener("resize", handleResize);
 
     return () => {
       cancelAnimation();
+      container.removeEventListener("scroll", handleNativeScroll);
       container.removeEventListener("wheel", handleWheel);
       container.removeEventListener("touchstart", handleTouchStart);
       container.removeEventListener("touchmove", handleTouchMove);
       container.removeEventListener("touchend", handleTouchEnd);
       container.removeEventListener("touchcancel", handleTouchEnd);
       window.removeEventListener("keydown", handleKeyDown);
-      window.removeEventListener("resize", handleResize);
       if (wheelQuietTimerRef.current) {
         clearTimeout(wheelQuietTimerRef.current);
         wheelQuietTimerRef.current = null;

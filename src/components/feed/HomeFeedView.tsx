@@ -97,6 +97,38 @@ export interface FiniteFeedApiResponse {
 
 const FEED_PAGE_SIZE = 10;
 
+// Session-wide audio unlock tracker: once the user performs any tap/click/key gesture,
+// every active video plays unmuted automatically without ever falling back to silent mode.
+let sessionAudioUnlocked = false;
+const audioUnlockSubscribers = new Set<() => void>();
+let globalAudioListenersAttached = false;
+
+function markSessionAudioUnlocked() {
+  if (sessionAudioUnlocked) return;
+  sessionAudioUnlocked = true;
+  audioUnlockSubscribers.forEach((cb) => cb());
+}
+
+function ensureGlobalAudioUnlockListeners() {
+  if (typeof window === "undefined" || globalAudioListenersAttached) return;
+  globalAudioListenersAttached = true;
+  const onGesture = () => {
+    markSessionAudioUnlocked();
+    window.removeEventListener("pointerdown", onGesture, true);
+    window.removeEventListener("touchend", onGesture, true);
+    window.removeEventListener("keydown", onGesture, true);
+  };
+  window.addEventListener("pointerdown", onGesture, {
+    capture: true,
+    passive: true,
+  });
+  window.addEventListener("touchend", onGesture, {
+    capture: true,
+    passive: true,
+  });
+  window.addEventListener("keydown", onGesture, { capture: true });
+}
+
 // Module-level session memory so navigating away (`/profile`, `/saved`) and returning
 // restores your exact scroll slot immediately without losing earlier clips in the deck
 const savedScrollIndexByTab: Record<"explore" | "following", number | null> = {
@@ -122,7 +154,10 @@ function InstagramReelShimmerSlide({
   label?: string;
 }) {
   return (
-    <div className="snap-start snap-always shrink-0 relative w-full h-dvh overflow-hidden bg-black select-none flex flex-col justify-between">
+    <div
+      style={{ scrollSnapStop: "always" }}
+      className="snap-start snap-always shrink-0 relative w-full h-dvh overflow-hidden bg-black select-none flex flex-col justify-between"
+    >
       {/* Subtle Ambient Shimmer Backdrop */}
       <div className="absolute inset-0 bg-linear-to-b from-zinc-900/90 via-zinc-950 to-black animate-pulse" />
 
@@ -224,6 +259,7 @@ export function SingleReelStage({
   const maxWatchedSecondsRef = useRef(0);
   const isCommentsOpenRef = useRef(isCommentsOpen);
   const onClipWatchedRef = useRef(onClipWatched);
+  const pendingPlayOnCanPlayRef = useRef(false);
 
   useEffect(() => {
     isCommentsOpenRef.current = isCommentsOpen;
@@ -233,6 +269,7 @@ export function SingleReelStage({
   const [isPlaying, setIsPlaying] = useState(true);
   const [isVideoFrameReady, setIsVideoFrameReady] = useState(false);
   const [showPlayBadge, setShowPlayBadge] = useState(false);
+  const [autoplayMutedByBrowser, setAutoplayMutedByBrowser] = useState(false);
   const [actualDuration, setActualDuration] = useState<number>(
     Math.min(
       clip.duration_seconds || MAX_CLIP_DURATION_SECONDS,
@@ -376,22 +413,48 @@ export function SingleReelStage({
     };
   }, [isActive, isPlaying, actualDuration, clip.id, clip.slot_index, onClipEndedOrCapped]);
 
+  // Synchronously unmute this active video the moment the user taps/interacts anywhere
+  useEffect(() => {
+    if (!isActive) return;
+    ensureGlobalAudioUnlockListeners();
+    const handleUnlocked = () => {
+      const vid = videoRef.current;
+      if (vid && !isMuted) {
+        vid.muted = false;
+        vid.volume = 1;
+        setAutoplayMutedByBrowser(false);
+        if (vid.paused && !hasEndedRef.current) {
+          vid.play().catch(() => {});
+        }
+      }
+    };
+    audioUnlockSubscribers.add(handleUnlocked);
+    return () => {
+      audioUnlockSubscribers.delete(handleUnlocked);
+    };
+  }, [isActive, isMuted]);
+
+  // Keep DOM muted state synced whenever explicit `isMuted` prop toggles
+  useEffect(() => {
+    const vid = videoRef.current;
+    if (!vid) return;
+    if (isMuted) {
+      vid.muted = true;
+    } else if (sessionAudioUnlocked) {
+      vid.muted = false;
+      vid.volume = 1;
+    }
+  }, [isMuted]);
+
   // Sync play/pause STRICTLY when `isActive` changes (never re-triggered by metadata or profile updates)
   useEffect(() => {
     const vid = videoRef.current;
     if (!vid) return;
 
-    let unlockAudioHandler: (() => void) | null = null;
-    const clearUnlockAudio = () => {
-      if (!unlockAudioHandler) return;
-      window.removeEventListener("pointerdown", unlockAudioHandler);
-      window.removeEventListener("keydown", unlockAudioHandler);
-      unlockAudioHandler = null;
-    };
-
     if (isActive) {
       hasEndedRef.current = false;
       maxWatchedSecondsRef.current = 0;
+      pendingPlayOnCanPlayRef.current = false;
       const dur =
         Number.isFinite(vid.duration) && vid.duration > 0.5
           ? Math.min(vid.duration, MAX_CLIP_DURATION_SECONDS)
@@ -401,43 +464,39 @@ export function SingleReelStage({
         setProgressPercent(0);
       }
       vid.muted = isMuted;
+      vid.volume = 1;
       vid
         .play()
         .then(() => {
           setIsPlaying(true);
           setIsVideoFrameReady(true);
+          if (!vid.muted) {
+            markSessionAudioUnlocked();
+            setAutoplayMutedByBrowser(false);
+          }
         })
-        .catch(() => {
-          // If the browser blocks unmuted autoplay on a cold direct page load,
-          // start playback and immediately restore audio on the user's very first interaction.
-          if (!isMuted) {
+        .catch((err) => {
+          const errName = err instanceof Error ? err.name : "";
+          // ONLY fall back to temporary muted playback when the browser explicitly
+          // blocks unmuted autoplay (NotAllowedError). NEVER mute on AbortError
+          // during fast scrolling — instead retry unmuted as soon as media can play.
+          if (errName === "NotAllowedError" && !isMuted) {
             vid.muted = true;
+            setAutoplayMutedByBrowser(true);
             vid
               .play()
               .then(() => {
                 setIsPlaying(true);
                 setIsVideoFrameReady(true);
-                unlockAudioHandler = () => {
-                  if (videoRef.current) {
-                    videoRef.current.muted = false;
-                  }
-                  clearUnlockAudio();
-                };
-                window.addEventListener("pointerdown", unlockAudioHandler, {
-                  once: true,
-                  passive: true,
-                });
-                window.addEventListener("keydown", unlockAudioHandler, {
-                  once: true,
-                });
               })
               .catch(() => setIsPlaying(false));
           } else {
+            pendingPlayOnCanPlayRef.current = true;
             setIsPlaying(false);
           }
         });
-      return () => clearUnlockAudio();
     } else {
+      pendingPlayOnCanPlayRef.current = false;
       // If user watched at least 2.5s before swiping away, record slot completion
       if (
         onClipWatchedRef.current &&
@@ -452,9 +511,9 @@ export function SingleReelStage({
       const frameId = requestAnimationFrame(() => {
         setProgressPercent(0);
         setIsPlaying(false);
+        setAutoplayMutedByBrowser(false);
       });
       return () => {
-        clearUnlockAudio();
         cancelAnimationFrame(frameId);
       };
     }
@@ -589,6 +648,16 @@ export function SingleReelStage({
     const vid = videoRef.current;
     if (!vid) return;
 
+    // If the browser enforced muted autoplay on a cold load, first tap turns sound ON
+    // immediately instead of pausing the clip.
+    if (autoplayMutedByBrowser && !isMuted && !vid.paused) {
+      vid.muted = false;
+      vid.volume = 1;
+      markSessionAudioUnlocked();
+      setAutoplayMutedByBrowser(false);
+      return;
+    }
+
     if (vid.paused) {
       if (vid.currentTime >= actualDuration - 0.1) {
         vid.currentTime = 0;
@@ -596,6 +665,9 @@ export function SingleReelStage({
         hasEndedRef.current = false;
       }
       vid.muted = isMuted;
+      vid.volume = 1;
+      markSessionAudioUnlocked();
+      setAutoplayMutedByBrowser(false);
       vid.play().catch(() => {});
       setIsPlaying(true);
     } else {
@@ -758,7 +830,10 @@ export function SingleReelStage({
       .toUpperCase() || "B";
 
   return (
-    <div className="snap-start snap-always shrink-0 relative w-full h-dvh overflow-hidden bg-black select-none">
+    <div
+      style={{ scrollSnapStop: "always" }}
+      className="snap-start snap-always shrink-0 relative w-full h-dvh overflow-hidden bg-black select-none"
+    >
       {/* Windowed Video Player: only mounts live <video> within +/-2 slides so scrolling stays instant even with 100+ uploads */}
       {shouldMountVideo ? (
         <video
@@ -791,6 +866,31 @@ export function SingleReelStage({
           onCanPlay={() => {
             setIsVideoFrameReady(true);
             setStreamState("ready");
+            if (isActive && pendingPlayOnCanPlayRef.current) {
+              pendingPlayOnCanPlayRef.current = false;
+              const vid = videoRef.current;
+              if (vid && vid.paused && !hasEndedRef.current) {
+                vid.muted = isMuted;
+                vid.volume = 1;
+                vid
+                  .play()
+                  .then(() => {
+                    setIsPlaying(true);
+                    if (!vid.muted) {
+                      markSessionAudioUnlocked();
+                      setAutoplayMutedByBrowser(false);
+                    }
+                  })
+                  .catch((err) => {
+                    const errName = err instanceof Error ? err.name : "";
+                    if (errName === "NotAllowedError" && !isMuted) {
+                      vid.muted = true;
+                      setAutoplayMutedByBrowser(true);
+                      vid.play().then(() => setIsPlaying(true)).catch(() => {});
+                    }
+                  });
+              }
+            }
           }}
           onPlaying={() => {
             setIsVideoFrameReady(true);
@@ -889,6 +989,33 @@ export function SingleReelStage({
             <UserAvatarButton variant="dark" />
           </div>
         </header>
+      )}
+
+      {/* Subtle Tap-for-Sound Pill — only shown if browser enforced muted cold-load autoplay */}
+      {isActive && autoplayMutedByBrowser && !isMuted && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            const vid = videoRef.current;
+            if (vid) {
+              vid.muted = false;
+              vid.volume = 1;
+              if (vid.paused) {
+                vid.play().catch(() => {});
+              }
+            }
+            markSessionAudioUnlocked();
+            setAutoplayMutedByBrowser(false);
+          }}
+          className="absolute top-14 left-1/2 -translate-x-1/2 z-35 min-h-10 px-3.5 py-1.5 rounded-full bg-black/70 backdrop-blur-md border border-white/20 text-white text-xs font-semibold shadow-lg flex items-center gap-1.5 active:scale-95 transition-all cursor-pointer whitespace-nowrap"
+        >
+          <MaterialIcon
+            name="volume_off"
+            className="text-base text-secondary-container"
+          />
+          <span>Tap for sound</span>
+        </button>
       )}
 
       {/* Central Micro Play/Pause Delight Hotspot */}
@@ -1972,11 +2099,13 @@ export function HomeFeedView({
         </div>
       )}
 
-      {/* Full-Viewport Vertical Single-Step Reels Scroller (strictly 1 clip per gesture) */}
+      {/* Full-Viewport Vertical Native GPU Snap Scroller (mobile 120fps snap-always + desktop single-step wheel) */}
       <div
         key={`${feedTab}-${deckVersion}`}
         ref={scrollerRef}
-        className="w-full max-w-120 mx-auto h-dvh overflow-y-hidden touch-none flex flex-col bg-black no-scrollbar overscroll-y-contain"
+        className={`w-full max-w-120 mx-auto h-dvh snap-y snap-mandatory flex flex-col bg-black no-scrollbar overscroll-y-contain ${
+          mode === "comments" ? "overflow-y-hidden" : "overflow-y-auto"
+        }`}
       >
         {visibleClips.map((clip, idx) => {
           const displaySlotNumber =
@@ -2042,7 +2171,10 @@ export function HomeFeedView({
             - Calm 'All Caught Up' Sanctuary Card once the finite Daily Deck ends (`!hasNextPage`) */}
         {hasNextPage ? (
           isFetchNextPageError ? (
-            <div className="snap-start snap-always shrink-0 relative w-full h-dvh bg-black flex flex-col items-center justify-center px-6 text-center pb-20">
+            <div
+              style={{ scrollSnapStop: "always" }}
+              className="snap-start snap-always shrink-0 relative w-full h-dvh bg-black flex flex-col items-center justify-center px-6 text-center pb-20"
+            >
               <div className="w-14 h-14 rounded-full bg-white/10 border border-white/15 flex items-center justify-center text-secondary-container mb-3">
                 <MaterialIcon name="wifi_off" className="text-2xl" />
               </div>
@@ -2071,6 +2203,7 @@ export function HomeFeedView({
         ) : (
           <div
             data-inner-scroll="true"
+            style={{ scrollSnapStop: "always" }}
             className="snap-start snap-always shrink-0 w-full h-dvh overflow-y-auto touch-pan-y bg-surface text-on-surface pt-6 pb-28"
           >
             <AllCaughtUpView

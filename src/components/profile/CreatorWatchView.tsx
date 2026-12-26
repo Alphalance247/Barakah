@@ -201,7 +201,9 @@ export function CreatorWatchView({
 
       <div
         ref={scrollerRef}
-        className="w-full max-w-120 mx-auto h-dvh overflow-y-hidden touch-none overscroll-y-contain flex flex-col bg-black no-scrollbar"
+        className={`w-full max-w-120 mx-auto h-dvh snap-y snap-mandatory overscroll-y-contain flex flex-col bg-black no-scrollbar ${
+          mode === "comments" ? "overflow-y-hidden" : "overflow-y-auto"
+        }`}
       >
         {visibleClips.map((clip, idx) => (
           <SingleReelStage
