@@ -2,9 +2,14 @@
 
 import { useState, useRef, useEffect, useId } from "react";
 import Link from "next/link";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { BottomNav } from "@/components/layout/BottomNav";
 import { MaterialIcon } from "@/components/common/MaterialIcon";
+import { ClipThumbnail } from "@/components/common/ClipThumbnail";
 import { UserAvatarButton } from "@/components/common/UserAvatarButton";
 import {
   CardSkeletonGrid,
@@ -12,7 +17,6 @@ import {
   ErrorState,
 } from "@/components/common/UIStates";
 import { apiRequest } from "@/lib/apiClient";
-import { resolveCdnMediaUrl } from "@/lib/cdnUrl";
 
 export interface SavedCollectionItem {
   id: string;
@@ -63,7 +67,11 @@ export interface SavedOverviewResponse {
   };
   collections: SavedCollectionItem[];
   saved_reels: SavedReelItem[];
+  has_more?: boolean;
+  next_offset?: number | null;
 }
+
+const SAVED_PAGE_SIZE = 6;
 
 export function SavedView() {
   const queryClient = useQueryClient();
@@ -87,8 +95,17 @@ export function SavedView() {
   const [newReminderLabel, setNewReminderLabel] = useState("");
   const [showSearchBar, setShowSearchBar] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
   const [isManageMode, setIsManageMode] = useState(false);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedQuery(searchQuery.trim());
+    }, 260);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
 
   const triggerToast = (msg: string) => {
     setToastMsg(msg);
@@ -96,27 +113,54 @@ export function SavedView() {
   };
 
   const {
-    data,
+    data: infiniteData,
     isLoading,
     isError,
     error,
     refetch,
-  } = useQuery<SavedOverviewResponse>({
+    hasNextPage,
+    isFetchingNextPage,
+    fetchNextPage,
+  } = useInfiniteQuery<SavedOverviewResponse>({
     queryKey: [
       "saved",
       activeFilter,
       selectedCollectionId || "",
-      searchQuery.trim(),
+      debouncedQuery,
     ],
-    queryFn: () =>
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) =>
       apiRequest<SavedOverviewResponse>("/saved", {
         params: {
           filter_category: activeFilter,
           collection_id: selectedCollectionId || undefined,
-          q: searchQuery.trim() || undefined,
+          q: debouncedQuery || undefined,
+          limit: SAVED_PAGE_SIZE,
+          offset: typeof pageParam === "number" ? pageParam : 0,
         },
       }),
+    getNextPageParam: (lastPage) =>
+      lastPage.has_more && typeof lastPage.next_offset === "number"
+        ? lastPage.next_offset
+        : undefined,
   });
+
+  useEffect(() => {
+    const el = loadMoreRef.current;
+    if (!el || !hasNextPage || isFetchingNextPage) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting && hasNextPage && !isFetchingNextPage) {
+          void fetchNextPage();
+        }
+      },
+      { rootMargin: "220px" }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+
+  const data = infiniteData?.pages?.[0];
 
   // Open/close native modal <dialog> for organizing a saved clip into collections,
   // including fallback light-dismiss where HTMLDialogElement.prototype.closedBy is unsupported
@@ -266,7 +310,16 @@ export function SavedView() {
   };
 
   const collections = data?.collections ?? [];
-  const savedReels = data?.saved_reels ?? [];
+  const savedReels: SavedReelItem[] = [];
+  const seenSavedIds = new Set<string>();
+  for (const page of infiniteData?.pages ?? []) {
+    for (const reel of page.saved_reels ?? []) {
+      if (!seenSavedIds.has(reel.id)) {
+        seenSavedIds.add(reel.id);
+        savedReels.push(reel);
+      }
+    }
+  }
   const totalItems = data?.total_items ?? 0;
   const totalCollectionsCount = data?.total_collections_count ?? 0;
   const totalSavedReelsCount = data?.total_saved_reels_count ?? 0;
@@ -671,7 +724,12 @@ export function SavedView() {
                   <div className="flex items-stretch gap-3 overflow-x-auto px-4 pb-2 no-scrollbar">
                     {collections.map((col) => {
                       const isSelected = selectedCollectionId === col.id;
-                      const realVideos = col.video_urls ?? [];
+                      const realThumbs = (col.thumbnails ?? []).filter(Boolean);
+                      const realVideos = (col.video_urls ?? []).filter(Boolean);
+                      const previewCount = Math.max(
+                        realThumbs.length,
+                        realVideos.length
+                      );
                       return (
                         <div
                           key={col.id}
@@ -702,8 +760,8 @@ export function SavedView() {
                             }
                             className="flex flex-col flex-1 text-left cursor-pointer active:scale-[0.98]"
                           >
-                            {/* Real Video / Empty Folder Cover (zero fake stock photos) */}
-                            {realVideos.length === 0 ? (
+                            {/* Fast WebP Thumbnail Cover (zero concurrent <video> decoders) */}
+                            {col.clips_count === 0 ? (
                               <div className="relative h-28 w-full bg-surface-container-low flex flex-col items-center justify-center gap-1 text-on-surface-variant">
                                 <MaterialIcon
                                   name="folder"
@@ -719,13 +777,30 @@ export function SavedView() {
                                   />
                                 </div>
                               </div>
-                            ) : realVideos.length === 1 ? (
+                            ) : previewCount === 0 ? (
+                              <div className="relative h-28 w-full bg-linear-to-br from-primary-container to-primary-dark flex flex-col items-center justify-center gap-1 text-on-primary">
+                                <MaterialIcon
+                                  name="play_circle"
+                                  className="text-3xl opacity-90"
+                                />
+                                <span className="text-[11px] font-medium opacity-90">
+                                  {col.clips_count}{" "}
+                                  {col.clips_count === 1 ? "clip" : "clips"}
+                                </span>
+                                <div className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/35 backdrop-blur-md text-white flex items-center justify-center">
+                                  <MaterialIcon
+                                    name={col.top_badge_icon || "folder"}
+                                    className="text-[13px]"
+                                  />
+                                </div>
+                              </div>
+                            ) : previewCount === 1 ? (
                               <div className="relative h-28 w-full bg-black overflow-hidden">
-                                <video
-                                  src={resolveCdnMediaUrl(realVideos[0])}
-                                  preload="metadata"
-                                  muted
-                                  playsInline
+                                <ClipThumbnail
+                                  imageUrl={realThumbs[0]}
+                                  videoUrl={realVideos[0]}
+                                  alt={col.title}
+                                  eager
                                   className="w-full h-full object-cover"
                                 />
                                 <div className="absolute inset-0 bg-linear-to-t from-black/50 via-transparent to-transparent pointer-events-none" />
@@ -739,15 +814,17 @@ export function SavedView() {
                             ) : (
                               <div className="relative h-28 w-full bg-surface-container grid grid-cols-2 grid-rows-2 gap-0.5 p-0.5">
                                 {[0, 1, 2, 3].map((slotIdx) => {
+                                  const thumbSrc = realThumbs[slotIdx];
                                   const vidSrc = realVideos[slotIdx];
-                                  return vidSrc ? (
-                                    <video
+                                  return thumbSrc || vidSrc ? (
+                                    <ClipThumbnail
                                       key={slotIdx}
-                                      src={resolveCdnMediaUrl(vidSrc)}
-                                      preload="metadata"
-                                      muted
-                                      playsInline
+                                      imageUrl={thumbSrc}
+                                      videoUrl={vidSrc}
+                                      alt=""
+                                      eager
                                       className="w-full h-full object-cover bg-black"
+                                      iconClassName="text-base"
                                     />
                                   ) : (
                                     <div
@@ -885,7 +962,7 @@ export function SavedView() {
                   </div>
                 ) : (
                   <div className="grid grid-cols-3 gap-0.5 bg-surface-variant/30">
-                    {savedReels.map((item) => {
+                    {savedReels.map((item, idx) => {
                       const inFolderCount = item.collection_ids?.length ?? 0;
                       return (
                         <div
@@ -942,30 +1019,16 @@ export function SavedView() {
                                 ? `&q=${encodeURIComponent(searchQuery.trim())}`
                                 : ""
                             }`}
-                            className="block w-full h-full cursor-pointer"
+                            className="absolute inset-0 block w-full h-full cursor-pointer"
                           >
-                            {item.video_url ? (
-                              <video
-                                src={resolveCdnMediaUrl(item.video_url)}
-                                preload="metadata"
-                                muted
-                                playsInline
-                                onMouseEnter={(e) => {
-                                  e.currentTarget.play().catch(() => {});
-                                }}
-                                onMouseLeave={(e) => {
-                                  e.currentTarget.pause();
-                                  e.currentTarget.currentTime = 0;
-                                }}
-                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                              />
-                            ) : (
-                              <img
-                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                                alt={item.alt}
-                                src={item.image_url}
-                              />
-                            )}
+                            <ClipThumbnail
+                              imageUrl={item.image_url}
+                              videoUrl={item.video_url}
+                              alt={item.alt}
+                              eager={idx < 6}
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                              iconClassName="text-3xl"
+                            />
                             <div className="absolute inset-0 bg-linear-to-t from-black/85 via-black/10 to-black/25 pointer-events-none" />
                             <div className="absolute top-2 right-2 text-white drop-shadow-xs pointer-events-none">
                               <MaterialIcon
@@ -992,6 +1055,33 @@ export function SavedView() {
                         </div>
                       );
                     })}
+                  </div>
+                )}
+
+                {/* 6-by-6 Infinite Scroll Sentinel & Explicit Load More Button */}
+                {hasNextPage && (
+                  <div
+                    ref={loadMoreRef}
+                    className="px-4 py-5 flex justify-center"
+                  >
+                    <button
+                      type="button"
+                      disabled={isFetchingNextPage}
+                      onClick={() => void fetchNextPage()}
+                      className="min-h-12 px-6 rounded-full bg-surface-container text-primary-dark hover:bg-surface-container-high text-sm leading-5 font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
+                    >
+                      <MaterialIcon
+                        name={
+                          isFetchingNextPage ? "progress_activity" : "expand_more"
+                        }
+                        className={`text-lg ${isFetchingNextPage ? "animate-spin" : ""}`}
+                      />
+                      <span>
+                        {isFetchingNextPage
+                          ? "Loading more..."
+                          : "Load 6 more saved clips"}
+                      </span>
+                    </button>
                   </div>
                 )}
               </div>

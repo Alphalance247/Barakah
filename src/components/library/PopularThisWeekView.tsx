@@ -10,6 +10,7 @@ import {
 } from "@tanstack/react-query";
 import { BottomNav } from "@/components/layout/BottomNav";
 import { MaterialIcon } from "@/components/common/MaterialIcon";
+import { ClipThumbnail } from "@/components/common/ClipThumbnail";
 import { UserAvatarButton } from "@/components/common/UserAvatarButton";
 import {
   CardSkeletonGrid,
@@ -18,7 +19,6 @@ import {
 } from "@/components/common/UIStates";
 import { resolveCreatorSlug } from "@/components/profile";
 import { apiRequest, isUserAuthenticated } from "@/lib/apiClient";
-import { resolveCdnMediaUrl } from "@/lib/cdnUrl";
 
 export interface PopularThisWeekClip {
   id: string;
@@ -348,35 +348,14 @@ export function PopularThisWeekView() {
                         }&sort_by=${sortBy}`}
                         className="block w-full h-full"
                       >
-                        {clip.image_url ? (
-                          <img
-                            loading="lazy"
-                            decoding="async"
-                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                            alt={clip.title}
-                            src={clip.image_url}
-                          />
-                        ) : clip.video_url ? (
-                          <video
-                            src={resolveCdnMediaUrl(clip.video_url)}
-                            preload="metadata"
-                            muted
-                            playsInline
-                            onMouseEnter={(e) => {
-                              e.currentTarget.play().catch(() => {});
-                            }}
-                            onMouseLeave={(e) => {
-                              e.currentTarget.pause();
-                              e.currentTarget.currentTime = 0;
-                            }}
-                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                          />
-                        ) : (
-                          <div className="w-full h-full bg-surface-container flex items-center justify-center text-on-surface-variant">
-                            <MaterialIcon name="play_circle" className="text-3xl" />
-                          </div>
-                        )}
-                        <div className="absolute inset-0 bg-linear-to-t from-primary-dark/80 via-primary-dark/15 to-transparent pointer-events-none" />
+                        <ClipThumbnail
+                          imageUrl={clip.image_url}
+                          videoUrl={clip.video_url}
+                          alt={clip.title}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          iconClassName="text-4xl"
+                        />
+                        <div className="absolute inset-0 bg-linear-to-t from-black/80 via-black/15 to-transparent pointer-events-none" />
                       </Link>
 
                       {/* Top-Left Rank or Category Badge */}

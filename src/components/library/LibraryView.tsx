@@ -10,13 +10,13 @@ import {
 } from "@tanstack/react-query";
 import { resolveCreatorSlug } from "@/components/profile";
 import { MaterialIcon } from "@/components/common/MaterialIcon";
+import { ClipThumbnail } from "@/components/common/ClipThumbnail";
 import {
   CardSkeletonGrid,
   EmptyState,
   ErrorState,
 } from "@/components/common/UIStates";
 import { apiRequest, isUserAuthenticated } from "@/lib/apiClient";
-import { resolveCdnMediaUrl } from "@/lib/cdnUrl";
 
 export interface LibraryPopularClip {
   id: string;
@@ -385,54 +385,33 @@ export function LibraryView({ initialTopic }: LibraryViewProps = {}) {
                     }`}
                     className="relative w-full h-67.5 rounded-lg overflow-hidden bg-black block group"
                   >
-                    {clip.image_url ? (
-                      <img
-                        loading="lazy"
-                        decoding="async"
-                        alt={clip.title}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                        src={clip.image_url}
-                      />
-                    ) : clip.video_url ? (
-                      <video
-                        src={resolveCdnMediaUrl(clip.video_url)}
-                        preload="metadata"
-                        muted
-                        playsInline
-                        onMouseEnter={(e) => {
-                          e.currentTarget.play().catch(() => {});
-                        }}
-                        onMouseLeave={(e) => {
-                          e.currentTarget.pause();
-                          e.currentTarget.currentTime = 0;
-                        }}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                      />
-                    ) : (
-                      <div className="w-full h-full bg-surface-container flex items-center justify-center text-on-surface-variant">
-                        <MaterialIcon name="play_circle" className="text-3xl" />
-                      </div>
-                    )}
-                    <div className="absolute inset-0 bg-linear-to-t from-primary-dark/90 via-primary-dark/20 to-transparent" />
+                    <ClipThumbnail
+                      imageUrl={clip.image_url}
+                      videoUrl={clip.video_url}
+                      alt={clip.title}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                      iconClassName="text-4xl"
+                    />
+                    <div className="absolute inset-0 bg-linear-to-t from-black/85 via-black/25 to-transparent pointer-events-none" />
                     {/* Views badge top-left */}
-                    <div className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-full bg-black/45 backdrop-blur-xs text-white text-[10px] font-medium flex items-center gap-1">
+                    <div className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-full bg-black/50 backdrop-blur-xs text-white text-[10px] font-medium flex items-center gap-1">
                       <MaterialIcon name="visibility" className="text-[11px]" />
                       <span>{clip.views}</span>
                     </div>
                     {/* Clip duration badge top-right */}
-                    <div className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full bg-surface-container-lowest/90 backdrop-blur-md text-on-surface text-[10px] font-semibold flex items-center gap-1 shadow-2xs">
+                    <div className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded-full bg-black/55 backdrop-blur-md text-white text-[10px] font-semibold flex items-center gap-1 shadow-2xs">
                       <MaterialIcon
                         name="play_arrow"
-                        className="text-[11px] text-primary-dark"
+                        className="text-[11px] text-secondary-container"
                       />
                       <span>{clip.duration}</span>
                     </div>
                     {/* Video Title Overlay inside scrim */}
-                    <div className="absolute bottom-2.5 inset-x-2.5 flex flex-col text-on-primary">
-                      <span className="text-[10px] text-primary-fixed uppercase tracking-wider font-semibold">
+                    <div className="absolute bottom-2.5 inset-x-2.5 flex flex-col text-white pointer-events-none">
+                      <span className="text-[10px] text-secondary-container uppercase tracking-wider font-semibold">
                         {clip.category}
                       </span>
-                      <h3 className="text-[15px] leading-tight font-semibold mt-0.5 line-clamp-2">
+                      <h3 className="text-[15px] leading-tight font-semibold mt-0.5 line-clamp-2 drop-shadow-xs">
                         {clip.title}
                       </h3>
                     </div>
@@ -518,7 +497,7 @@ export function LibraryView({ initialTopic }: LibraryViewProps = {}) {
             {exploreClips.map((reel) => (
               <div
                 key={reel.id}
-                className="group relative aspect-9/16 rounded-md overflow-hidden bg-black"
+                className="barakah-grid-card group relative aspect-9/16 rounded-md overflow-hidden bg-black"
               >
                 <Link
                   href={`/library/watch?clip=${reel.id}&source=explore${
@@ -530,44 +509,23 @@ export function LibraryView({ initialTopic }: LibraryViewProps = {}) {
                   }`}
                   className="block w-full h-full active:scale-[0.98] transition-transform"
                 >
-                  {reel.image_url ? (
-                    <img
-                      loading="lazy"
-                      decoding="async"
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                      alt={reel.alt}
-                      src={reel.image_url}
-                    />
-                  ) : reel.video_url ? (
-                    <video
-                      src={resolveCdnMediaUrl(reel.video_url)}
-                      preload="metadata"
-                      muted
-                      playsInline
-                      onMouseEnter={(e) => {
-                        e.currentTarget.play().catch(() => {});
-                      }}
-                      onMouseLeave={(e) => {
-                        e.currentTarget.pause();
-                        e.currentTarget.currentTime = 0;
-                      }}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                    />
-                  ) : (
-                    <div className="w-full h-full bg-surface-container flex items-center justify-center text-on-surface-variant">
-                      <MaterialIcon name="play_circle" className="text-3xl" />
-                    </div>
-                  )}
-                  <div className="absolute inset-0 bg-linear-to-t from-primary-dark/85 via-transparent to-black/25" />
-                  <div className="absolute top-2 right-2 text-on-primary flex items-center gap-0.5 text-[10px] font-semibold bg-primary-dark/60 backdrop-blur-xs px-1.5 py-0.5 rounded-full">
+                  <ClipThumbnail
+                    imageUrl={reel.image_url}
+                    videoUrl={reel.video_url}
+                    alt={reel.alt}
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    iconClassName="text-4xl"
+                  />
+                  <div className="absolute inset-0 bg-linear-to-t from-black/85 via-black/15 to-black/25 pointer-events-none" />
+                  <div className="absolute top-2 right-2 text-white flex items-center gap-0.5 text-[10px] font-semibold bg-black/55 backdrop-blur-xs px-1.5 py-0.5 rounded-full pointer-events-none">
                     <MaterialIcon name="play_arrow" className="text-[11px]" />
                     <span>{reel.duration}</span>
                   </div>
-                  <div className="absolute bottom-2 inset-x-2 text-on-primary flex flex-col">
-                    <span className="text-[11px] font-semibold leading-tight line-clamp-2">
+                  <div className="absolute bottom-2 inset-x-2 text-white flex flex-col pointer-events-none">
+                    <span className="text-[11px] font-semibold leading-tight line-clamp-2 drop-shadow-xs">
                       {reel.title}
                     </span>
-                    <div className="flex items-center justify-between gap-1 mt-1 text-[10px] text-primary-fixed">
+                    <div className="flex items-center justify-between gap-1 mt-1 text-[10px] text-white/80">
                       <span className="flex items-center gap-0.5">
                         <MaterialIcon name="visibility" className="text-xs" />
                         <span>{reel.views}</span>

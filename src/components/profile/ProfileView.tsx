@@ -13,6 +13,7 @@ import { useTheme } from "@/hooks/useTheme";
 import { usePwaInstall } from "@/hooks/usePwaInstall";
 import { BottomNav } from "@/components/layout/BottomNav";
 import { MaterialIcon } from "@/components/common/MaterialIcon";
+import { ClipThumbnail } from "@/components/common/ClipThumbnail";
 import { VerificationProgressView } from "@/components/moderation";
 import {
   CardSkeletonGrid,
@@ -25,7 +26,6 @@ import {
   getCookieAuthUser,
   updateCookieAuthUser,
 } from "@/lib/apiClient";
-import { resolveCdnMediaUrl } from "@/lib/cdnUrl";
 
 export interface ProfileMediaCard {
   id: string;
@@ -1042,34 +1042,13 @@ export function ProfileView() {
                         </div>
                       ) : (
                         <div className="relative w-full h-32 bg-black">
-                          {item.image_url ? (
-                            <img
-                              loading="lazy"
-                              decoding="async"
-                              alt={item.alt ?? item.title}
-                              className="w-full h-full object-cover"
-                              src={item.image_url}
-                            />
-                          ) : item.video_url ? (
-                            <video
-                              src={resolveCdnMediaUrl(item.video_url)}
-                              preload="metadata"
-                              muted
-                              playsInline
-                              onMouseEnter={(e) => {
-                                e.currentTarget.play().catch(() => {});
-                              }}
-                              onMouseLeave={(e) => {
-                                e.currentTarget.pause();
-                                e.currentTarget.currentTime = 0;
-                              }}
-                              className="w-full h-full object-cover"
-                            />
-                          ) : (
-                            <div className="w-full h-full bg-surface-container flex items-center justify-center text-on-surface-variant">
-                              <MaterialIcon name="play_circle" className="text-3xl" />
-                            </div>
-                          )}
+                          <ClipThumbnail
+                            imageUrl={item.image_url}
+                            videoUrl={item.video_url}
+                            alt={item.alt ?? item.title}
+                            className="w-full h-full object-cover"
+                            iconClassName="text-3xl"
+                          />
                           <div className="absolute inset-0 bg-linear-to-t from-black/60 via-transparent to-transparent" />
                           {item.top_badge_variant === "verified" ? (
                             <span className="absolute top-2 left-2 px-1 py-0.5 rounded-xs bg-surface/90 backdrop-blur-xs text-primary-dark text-[10px] font-semibold flex items-center gap-0.5">

@@ -41,6 +41,10 @@ import {
 import { resolveCdnMediaUrl } from "@/lib/cdnUrl";
 import { syncCreatorFollowInCaches } from "@/lib/followSync";
 import {
+  isConstrainedNetwork,
+  prefetchUpcomingClips,
+} from "@/lib/videoPrefetch";
+import {
   useRealtimeInteractions,
   type RealtimeInteractionEvent,
 } from "@/hooks/useRealtimeInteractions";
@@ -52,6 +56,7 @@ export interface BackendFeedClip {
   title?: string;
   video_src: string;
   cdn_video_src?: string;
+  hls_url?: string;
   poster_url: string;
   scholar: string;
   scholar_slug: string;
@@ -835,6 +840,81 @@ export function SingleReelStage({
   const resolvedVideoSrc = resolveCdnMediaUrl(
     clip.cdn_video_src || clip.video_src
   );
+  const resolvedHlsSrc = clip.hls_url
+    ? resolveCdnMediaUrl(clip.hls_url)
+    : "";
+
+  // Attach Adaptive Multi-Bitrate HLS (native on iOS Safari, hls.js on Chrome/Android/Desktop)
+  // with instant 480p startLevel: 0 and automatic seamless fallback to progressive MP4.
+  useEffect(() => {
+    if (!shouldMountVideo) return;
+    const vid = videoRef.current;
+    if (!vid) return;
+
+    let cancelled = false;
+    let hlsInstance: { destroy: () => void } | null = null;
+
+    const attachMp4Fallback = () => {
+      if (cancelled || !vid) return;
+      if (vid.getAttribute("src") !== resolvedVideoSrc) {
+        vid.src = resolvedVideoSrc;
+      }
+    };
+
+    if (!resolvedHlsSrc) {
+      attachMp4Fallback();
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    if (vid.canPlayType("application/vnd.apple.mpegurl")) {
+      if (vid.getAttribute("src") !== resolvedHlsSrc) {
+        vid.src = resolvedHlsSrc;
+      }
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    import("hls.js")
+      .then(({ default: Hls }) => {
+        if (cancelled || !vid) return;
+        if (!Hls.isSupported()) {
+          attachMp4Fallback();
+          return;
+        }
+        const hls = new Hls({
+          startLevel: 0, // Start on fast 480p 2-second chunk (< 200ms TTFF), then step up to 720p/1080p
+          capLevelToPlayerSize: true,
+          maxBufferLength: isConstrainedNetwork() ? 6 : 12,
+          maxMaxBufferLength: 20,
+          backBufferLength: 4,
+          enableWorker: true,
+        });
+        hlsInstance = hls;
+        hls.on(Hls.Events.ERROR, (_ev, data) => {
+          if (data.fatal) {
+            hls.destroy();
+            hlsInstance = null;
+            attachMp4Fallback();
+          }
+        });
+        hls.loadSource(resolvedHlsSrc);
+        hls.attachMedia(vid);
+      })
+      .catch(() => {
+        attachMp4Fallback();
+      });
+
+    return () => {
+      cancelled = true;
+      if (hlsInstance) {
+        hlsInstance.destroy();
+        hlsInstance = null;
+      }
+    };
+  }, [shouldMountVideo, resolvedHlsSrc, resolvedVideoSrc]);
 
   const scholarInitial =
     clip.scholar
@@ -882,11 +962,11 @@ export function SingleReelStage({
         </div>
       )}
 
-      {/* Windowed Video Player: only mounts live <video> within +/-2 slides so scrolling stays instant even with 100+ uploads */}
+      {/* Windowed Video Player: mounts at most 3 live <video> decoders (prev, current, next) to match mobile hardware limits */}
       {shouldMountVideo ? (
         <video
           ref={videoRef}
-          src={resolvedVideoSrc}
+          src={resolvedHlsSrc ? undefined : resolvedVideoSrc}
           poster={clip.poster_url || undefined}
           muted={isMuted}
           playsInline
@@ -2129,6 +2209,12 @@ export function HomeFeedView({
     }
   }, [showLimitUpgradeDialog]);
 
+  // Network-aware lookahead prefetching: warm next 1-2 clips' posters + first HLS/MP4 chunk
+  useEffect(() => {
+    if (mode !== "feed" || visibleClips.length === 0) return;
+    prefetchUpcomingClips(visibleClips, activeClipIndex, resolveCdnMediaUrl);
+  }, [mode, activeClipIndex, visibleClips.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const redirectToLogin = useCallback(() => {
     router.push("/auth?mode=login&next=/feed");
   }, [router]);
@@ -2364,14 +2450,20 @@ export function HomeFeedView({
             carriedWatchedCount +
             (typeof clip.slot_index === "number" ? clip.slot_index : idx) +
             1;
-          const isCurrentOrNext =
-            idx === activeClipIndex || idx === activeClipIndex + 1;
-          const isWithinWindow = Math.abs(idx - activeClipIndex) <= 2;
-          const preloadMode: "auto" | "metadata" | "none" = isCurrentOrNext
+          const isCurrent = idx === activeClipIndex;
+          const isNext = idx === activeClipIndex + 1;
+          const isCurrentOrNext = isCurrent || isNext;
+          // Strict 3-decoder mobile budget: only prev (-1), current (0), and next (+1) mount <video>
+          const isWithinWindow = Math.abs(idx - activeClipIndex) <= 1;
+          const preloadMode: "auto" | "metadata" | "none" = isCurrent
             ? "auto"
-            : isWithinWindow
-              ? "metadata"
-              : "none";
+            : isNext
+              ? isConstrainedNetwork()
+                ? "metadata"
+                : "auto"
+              : isWithinWindow
+                ? "metadata"
+                : "none";
           return (
             <SingleReelStage
               key={`${feedTab}-v${deckVersion}-slot-${clip.slot_index ?? idx}-${clip.id}`}

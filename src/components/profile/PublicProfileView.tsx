@@ -10,6 +10,7 @@ import {
 } from "@tanstack/react-query";
 import { BottomNav } from "@/components/layout/BottomNav";
 import { MaterialIcon } from "@/components/common/MaterialIcon";
+import { ClipThumbnail } from "@/components/common/ClipThumbnail";
 import { UserAvatarButton } from "@/components/common/UserAvatarButton";
 import {
   CardSkeletonGrid,
@@ -17,7 +18,6 @@ import {
   ErrorState,
 } from "@/components/common/UIStates";
 import { apiRequest, isUserAuthenticated } from "@/lib/apiClient";
-import { resolveCdnMediaUrl } from "@/lib/cdnUrl";
 import { syncCreatorFollowInCaches } from "@/lib/followSync";
 
 export interface CreatorMediaItem {
@@ -734,31 +734,16 @@ export function PublicProfileView({ handle }: PublicProfileViewProps) {
                         <Link
                           href={watchHref}
                           key={card.id}
-                          className="bg-surface-container-lowest rounded-xl overflow-hidden shadow-2xs flex flex-col group cursor-pointer active:scale-[0.98] transition-transform"
+                          className="barakah-grid-card bg-surface-container-lowest rounded-xl overflow-hidden shadow-2xs flex flex-col group cursor-pointer active:scale-[0.98] transition-transform"
                         >
                           <div className="relative w-full aspect-9/13 bg-black overflow-hidden">
-                            {card.image_url ? (
-                              <img
-                                loading="lazy"
-                                decoding="async"
-                                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                            {card.image_url || card.video_url ? (
+                              <ClipThumbnail
+                                imageUrl={card.image_url}
+                                videoUrl={card.video_url}
                                 alt={card.title}
-                                src={card.image_url}
-                              />
-                            ) : card.video_url ? (
-                              <video
-                                src={resolveCdnMediaUrl(card.video_url)}
-                                preload="metadata"
-                                muted
-                                playsInline
-                                onMouseEnter={(e) => {
-                                  e.currentTarget.play().catch(() => {});
-                                }}
-                                onMouseLeave={(e) => {
-                                  e.currentTarget.pause();
-                                  e.currentTarget.currentTime = 0;
-                                }}
                                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                iconClassName="text-4xl"
                               />
                             ) : (
                               <div className="w-full h-full bg-surface-container flex items-center justify-center p-4 text-center">
@@ -768,7 +753,7 @@ export function PublicProfileView({ handle }: PublicProfileViewProps) {
                               </div>
                             )}
 
-                            <div className="absolute inset-0 bg-linear-to-t from-primary-dark/80 via-transparent to-black/20 pointer-events-none" />
+                            <div className="absolute inset-0 bg-linear-to-t from-black/80 via-transparent to-black/20 pointer-events-none" />
                             <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded-xs bg-inverse-surface/75 text-inverse-on-surface text-[11px] leading-3.5 backdrop-blur-xs pointer-events-none">
                               {card.duration}
                             </span>

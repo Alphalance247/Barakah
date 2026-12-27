@@ -306,3 +306,9 @@ dialog::backdrop {
   background-color: rgba(12, 21, 18, 0.62);
   backdrop-filter: blur(4px);
 }
+
+/* Skips layout & paint for off-screen grid cards so 1,000+ item grids scroll at 60/120fps */
+.barakah-grid-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 240px;
+}
