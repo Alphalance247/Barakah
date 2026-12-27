@@ -843,6 +843,19 @@ export function SingleReelStage({
       .charAt(0)
       .toUpperCase() || "B";
 
+  const shortScholarName = (() => {
+    const parts = (clip.scholar || "").trim().split(/\s+/).filter(Boolean);
+    if (parts.length <= 2) return parts.join(" ");
+    const isHonorific =
+      /^(sh\.|dr\.|shaykh|shaykha|sheikh|mufti|ustadh|ustadha|imam|brother|sister)$/i.test(
+        parts[0]
+      );
+    if (isHonorific) {
+      return `${parts[0]} ${parts[1]}`;
+    }
+    return `${parts[0]} ${parts[1].charAt(0).toUpperCase()}.`;
+  })();
+
   const shouldCoverFill = isPortraitVideo || isManualFill;
 
   return (
@@ -1334,8 +1347,11 @@ export function SingleReelStage({
             className="flex flex-col min-w-0 flex-1 hover:underline decoration-white/70"
           >
             <div className="flex items-center gap-1 min-w-0">
-              <span className="text-sm sm:text-[15px] leading-5 text-white font-bold drop-shadow-xs truncate">
-                {clip.scholar}
+              <span
+                title={clip.scholar}
+                className="text-sm sm:text-[15px] leading-5 text-white font-bold drop-shadow-xs truncate"
+              >
+                {shortScholarName}
               </span>
               {clip.is_verified && (
                 <MaterialIcon
