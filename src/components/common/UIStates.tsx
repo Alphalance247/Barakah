@@ -122,24 +122,17 @@ export function VideoStreamStatusOverlay({
   scholarName,
 }: VideoStreamStatusOverlayProps) {
   if (status === "buffering") {
+    // Subtle, non-blocking translucent spinner — never blurs or obscures the video
     return (
       <div
         role="status"
         aria-live="polite"
-        className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-black/45 backdrop-blur-xs pointer-events-none px-6 text-center"
+        aria-label="Buffering video"
+        className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none"
       >
-        <div className="relative flex items-center justify-center mb-3">
-          <div className="w-14 h-14 rounded-full border-2 border-white/20 border-t-secondary-container animate-spin" />
-          <div className="absolute inset-0 flex items-center justify-center text-secondary-container">
-            <MaterialIcon name="graphic_eq" className="text-xl animate-pulse" />
-          </div>
+        <div className="w-11 h-11 rounded-full bg-black/45 backdrop-blur-xs border border-white/15 flex items-center justify-center shadow-lg">
+          <div className="w-6 h-6 rounded-full border-2 border-white/25 border-t-secondary-container animate-spin" />
         </div>
-        <span className="text-base leading-6 font-semibold text-white tracking-wide drop-shadow-xs">
-          Buffering reflection...
-        </span>
-        <span className="text-sm leading-5 text-white/80 mt-1 max-w-64">
-          Optimizing video stream for your connection
-        </span>
       </div>
     );
   }

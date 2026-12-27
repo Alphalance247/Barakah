@@ -270,12 +270,32 @@ export function SingleReelStage({
   const maxWatchedSecondsRef = useRef(0);
   const isCommentsOpenRef = useRef(isCommentsOpen);
   const onClipWatchedRef = useRef(onClipWatched);
+  const isActiveRef = useRef(isActive);
+  const isMutedRef = useRef(isMuted);
   const pendingPlayOnCanPlayRef = useRef(false);
+  const hlsFallbackActiveRef = useRef(false);
+  const waitingTimerRef = useRef<number | null>(null);
+  const lastTimeUpdateRef = useRef<number>(-1);
 
   useEffect(() => {
     isCommentsOpenRef.current = isCommentsOpen;
     onClipWatchedRef.current = onClipWatched;
-  }, [isCommentsOpen, onClipWatched]);
+    isActiveRef.current = isActive;
+    isMutedRef.current = isMuted;
+  }, [isCommentsOpen, onClipWatched, isActive, isMuted]);
+
+  const clearWaitingTimer = useCallback(() => {
+    if (waitingTimerRef.current !== null) {
+      window.clearTimeout(waitingTimerRef.current);
+      waitingTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      clearWaitingTimer();
+    };
+  }, [clearWaitingTimer]);
 
   const [isPlaying, setIsPlaying] = useState(true);
   const [isVideoFrameReady, setIsVideoFrameReady] = useState(false);
@@ -545,6 +565,15 @@ export function SingleReelStage({
   const handleTimeUpdate = () => {
     const vid = videoRef.current;
     if (!vid) return;
+    // If playback time is actively advancing, immediately clear any stale buffering spinner
+    if (vid.currentTime !== lastTimeUpdateRef.current) {
+      lastTimeUpdateRef.current = vid.currentTime;
+      clearWaitingTimer();
+      setStreamState((prev) => (prev === "ready" ? prev : "ready"));
+      if (!isVideoFrameReady) {
+        setIsVideoFrameReady(true);
+      }
+    }
     const effDuration = syncEffectiveDuration();
     if (vid.currentTime > maxWatchedSecondsRef.current) {
       maxWatchedSecondsRef.current = vid.currentTime;
@@ -615,21 +644,47 @@ export function SingleReelStage({
   const handleRetryVideoStream = useCallback(() => {
     const vid = videoRef.current;
     if (!vid) return;
+    clearWaitingTimer();
+    hlsFallbackActiveRef.current = true;
     setStreamState("buffering");
+    pendingPlayOnCanPlayRef.current = true;
+    const fallbackUrl = resolveCdnMediaUrl(
+      clip.cdn_video_src || clip.video_src
+    );
+    if (fallbackUrl) {
+      vid.src = fallbackUrl;
+    }
     vid.load();
+    vid.muted = isMutedRef.current;
+    vid.volume = 1;
     vid
       .play()
       .then(() => {
+        pendingPlayOnCanPlayRef.current = false;
         setIsPlaying(true);
         setIsVideoFrameReady(true);
         setStreamState("ready");
       })
-      .catch(() => {
-        setStreamState("network-error");
+      .catch((err) => {
+        const errName = err instanceof Error ? err.name : "";
+        if (errName === "NotAllowedError" && !isMutedRef.current) {
+          vid.muted = true;
+          setAutoplayMutedByBrowser(true);
+          vid
+            .play()
+            .then(() => {
+              pendingPlayOnCanPlayRef.current = false;
+              setIsPlaying(true);
+              setIsVideoFrameReady(true);
+              setStreamState("ready");
+            })
+            .catch(() => {});
+        }
+        // For AbortError / not-ready-yet, let onCanPlay / onPlaying / onError resolve cleanly
       });
-  }, []);
+  }, [clearWaitingTimer, clip.cdn_video_src, clip.video_src]);
 
-  // Detect prolonged buffering/stalls (8s timeout or offline) and auto-resume when connection returns
+  // Detect prolonged buffering/stalls (12s timeout or offline) and auto-resume when connection returns
   useEffect(() => {
     if (!isActive || streamState !== "buffering") return;
     const isCurrentlyOffline =
@@ -641,11 +696,13 @@ export function SingleReelStage({
           return;
         }
         const vid = videoRef.current;
-        if (vid && vid.readyState < 3) {
+        if (vid && vid.readyState < 3 && vid.paused) {
           setStreamState("network-error");
+        } else if (vid && vid.readyState >= 3) {
+          setStreamState("ready");
         }
       },
-      isCurrentlyOffline ? 0 : 8000
+      isCurrentlyOffline ? 0 : 12000
     );
     return () => clearTimeout(timer);
   }, [isActive, streamState]);
@@ -853,16 +910,37 @@ export function SingleReelStage({
 
     let cancelled = false;
     let hlsInstance: { destroy: () => void } | null = null;
+    hlsFallbackActiveRef.current = false;
 
-    const attachMp4Fallback = () => {
+    const attachMp4Fallback = (reloadAndResume = false) => {
       if (cancelled || !vid) return;
+      hlsFallbackActiveRef.current = true;
       if (vid.getAttribute("src") !== resolvedVideoSrc) {
         vid.src = resolvedVideoSrc;
+      }
+      if (reloadAndResume) {
+        clearWaitingTimer();
+        setStreamState("ready");
+        pendingPlayOnCanPlayRef.current = isActiveRef.current;
+        vid.load();
+        if (isActiveRef.current) {
+          vid.muted = isMutedRef.current;
+          vid.volume = 1;
+          vid
+            .play()
+            .then(() => {
+              pendingPlayOnCanPlayRef.current = false;
+              setIsPlaying(true);
+              setIsVideoFrameReady(true);
+              setStreamState("ready");
+            })
+            .catch(() => {});
+        }
       }
     };
 
     if (!resolvedHlsSrc) {
-      attachMp4Fallback();
+      attachMp4Fallback(false);
       return () => {
         cancelled = true;
       };
@@ -881,7 +959,7 @@ export function SingleReelStage({
       .then(({ default: Hls }) => {
         if (cancelled || !vid) return;
         if (!Hls.isSupported()) {
-          attachMp4Fallback();
+          attachMp4Fallback(true);
           return;
         }
         const hls = new Hls({
@@ -897,14 +975,15 @@ export function SingleReelStage({
           if (data.fatal) {
             hls.destroy();
             hlsInstance = null;
-            attachMp4Fallback();
+            // Seamlessly switch to faststart MP4 (e.g. if CloudFront CORS isn't enabled for .m3u8 yet)
+            attachMp4Fallback(true);
           }
         });
         hls.loadSource(resolvedHlsSrc);
         hls.attachMedia(vid);
       })
       .catch(() => {
-        attachMp4Fallback();
+        attachMp4Fallback(true);
       });
 
     return () => {
@@ -914,7 +993,7 @@ export function SingleReelStage({
         hlsInstance = null;
       }
     };
-  }, [shouldMountVideo, resolvedHlsSrc, resolvedVideoSrc]);
+  }, [shouldMountVideo, resolvedHlsSrc, resolvedVideoSrc, clearWaitingTimer]);
 
   const scholarInitial =
     clip.scholar
@@ -977,21 +1056,22 @@ export function SingleReelStage({
           onDurationChange={handleLoadedMetadata}
           onWaiting={() => {
             if (!isActive) return;
-            setStreamState(
-              typeof navigator !== "undefined" && !navigator.onLine
-                ? "network-error"
-                : "buffering"
-            );
-          }}
-          onStalled={() => {
-            if (!isActive) return;
-            setStreamState(
-              typeof navigator !== "undefined" && !navigator.onLine
-                ? "network-error"
-                : "buffering"
-            );
+            if (typeof navigator !== "undefined" && !navigator.onLine) {
+              clearWaitingTimer();
+              setStreamState("network-error");
+              return;
+            }
+            // Debounce buffering indicator by 450ms so brief network blips never flash a spinner
+            clearWaitingTimer();
+            waitingTimerRef.current = window.setTimeout(() => {
+              const vid = videoRef.current;
+              if (isActiveRef.current && vid && vid.readyState < 3 && !hasEndedRef.current) {
+                setStreamState("buffering");
+              }
+            }, 450);
           }}
           onCanPlay={() => {
+            clearWaitingTimer();
             setIsVideoFrameReady(true);
             setStreamState("ready");
             if (isActive && pendingPlayOnCanPlayRef.current) {
@@ -1020,11 +1100,34 @@ export function SingleReelStage({
               }
             }
           }}
-          onPlaying={() => {
+          onCanPlayThrough={() => {
+            clearWaitingTimer();
             setIsVideoFrameReady(true);
             setStreamState("ready");
           }}
-          onError={() => setStreamState("network-error")}
+          onPlaying={() => {
+            clearWaitingTimer();
+            setIsVideoFrameReady(true);
+            setStreamState("ready");
+          }}
+          onError={() => {
+            clearWaitingTimer();
+            const vid = videoRef.current;
+            // If HLS failed before MP4 fallback ran, seamlessly switch to progressive MP4 instead of erroring
+            if (resolvedHlsSrc && !hlsFallbackActiveRef.current && vid && resolvedVideoSrc) {
+              hlsFallbackActiveRef.current = true;
+              pendingPlayOnCanPlayRef.current = isActiveRef.current;
+              vid.src = resolvedVideoSrc;
+              vid.load();
+              if (isActiveRef.current) {
+                vid.play().catch(() => {});
+              }
+              return;
+            }
+            if (isActiveRef.current) {
+              setStreamState("network-error");
+            }
+          }}
           onTimeUpdate={handleTimeUpdate}
           onEnded={handleVideoEnded}
           className={`absolute inset-0 w-full h-[calc(100dvh-3.5rem)] transition-opacity duration-150 ${

@@ -214,7 +214,7 @@ export function CreatorWatchView({
             shouldPreload={
               idx === activeClipIndex || idx === activeClipIndex + 1
             }
-            shouldMountVideo={Math.abs(idx - activeClipIndex) <= 2}
+            shouldMountVideo={Math.abs(idx - activeClipIndex) <= 1}
             preloadMode={
               idx === activeClipIndex || idx === activeClipIndex + 1
                 ? "auto"
