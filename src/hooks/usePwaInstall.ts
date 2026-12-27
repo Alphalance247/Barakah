@@ -11,10 +11,18 @@ interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
 }
 
+export type InstallPlatform =
+  | "android"
+  | "ios-safari"
+  | "ios-chrome"
+  | "ios-inapp"
+  | "desktop";
+
 interface PwaInstallState {
   isInstalled: boolean;
   canPromptNatively: boolean;
   isIos: boolean;
+  platform: InstallPlatform;
   isGuideOpen: boolean;
   bannerDismissed: boolean;
 }
@@ -30,6 +38,7 @@ let currentState: PwaInstallState = {
   isInstalled: false,
   canPromptNatively: false,
   isIos: false,
+  platform: "desktop",
   isGuideOpen: false,
   bannerDismissed: true,
 };
@@ -38,6 +47,7 @@ const SERVER_SNAPSHOT: PwaInstallState = {
   isInstalled: false,
   canPromptNatively: false,
   isIos: false,
+  platform: "desktop",
   isGuideOpen: false,
   bannerDismissed: true,
 };
@@ -77,6 +87,26 @@ function detectIos(): boolean {
   return isClassicIos || isIpadOs;
 }
 
+function detectPlatform(): InstallPlatform {
+  if (typeof window === "undefined") return "desktop";
+  const ua = window.navigator.userAgent || "";
+  if (detectIos()) {
+    if (/CriOS/i.test(ua)) return "ios-chrome";
+    // In-app webviews (WhatsApp, Instagram, Facebook, TikTok, X/Twitter, LinkedIn, etc.)
+    if (
+      /FBAN|FBAV|Instagram|Line|MicroMessenger|Twitter|WhatsApp|Snapchat|LinkedIn/i.test(
+        ua
+      ) ||
+      !/Safari/i.test(ua)
+    ) {
+      return "ios-inapp";
+    }
+    return "ios-safari";
+  }
+  if (/Android/i.test(ua)) return "android";
+  return "desktop";
+}
+
 function isDismissedRecently(): boolean {
   if (typeof window === "undefined") return false;
   try {
@@ -97,6 +127,7 @@ function initPwaListeners() {
     isInstalled: detectStandalone(),
     canPromptNatively: deferredPrompt !== null,
     isIos: detectIos(),
+    platform: detectPlatform(),
     isGuideOpen: false,
     bannerDismissed: isDismissedRecently(),
   };

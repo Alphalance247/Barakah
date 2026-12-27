@@ -6,7 +6,6 @@ import { MaterialIcon } from "@/components/common/MaterialIcon";
 import { usePwaInstall } from "@/hooks/usePwaInstall";
 
 const BANNER_HIDDEN_PREFIXES = [
-  "/feed",
   "/library/watch",
   "/saved/watch",
   "/creator/",
@@ -20,7 +19,9 @@ const BANNER_HIDDEN_PREFIXES = [
 /**
  * Global Barakah PWA Install Manager:
  * - Captures `beforeinstallprompt` & registers `/sw.js` on every route.
- * - Shows a calm, dismissible install banner on browse/profile pages (never over video playback).
+ * - Shows a compact 1-tap "Install App" pill on `/feed` that triggers direct native install
+ *   with no extra intermediate dialog on Android/Chrome/Edge.
+ * - Shows a calm, dismissible install banner on browse/profile/welcome pages.
  * - Provides a native `<dialog>` 2-step install guide for iOS Safari & manual browser menus.
  */
 export function PwaInstallPrompt() {
@@ -30,6 +31,7 @@ export function PwaInstallPrompt() {
     isInstalled,
     canPromptNatively,
     isIos,
+    platform,
     isGuideOpen,
     bannerDismissed,
     triggerInstall,
@@ -47,11 +49,15 @@ export function PwaInstallPrompt() {
     }
   }, [isGuideOpen]);
 
-  const isRouteEligibleForBanner = !BANNER_HIDDEN_PREFIXES.some((prefix) =>
-    pathname.startsWith(prefix)
-  );
+  const isFeedRoute = pathname === "/feed" || pathname.startsWith("/feed/");
+  const isWelcomeRoute = pathname === "/" || pathname.startsWith("/welcome");
+  const isProfileRoute = pathname.startsWith("/profile");
+  const isRouteEligibleForBanner =
+    !isWelcomeRoute &&
+    !isProfileRoute &&
+    !BANNER_HIDDEN_PREFIXES.some((prefix) => pathname.startsWith(prefix));
 
-  const shouldShowBanner =
+  const shouldShowPrompt =
     !isInstalled &&
     !bannerDismissed &&
     isRouteEligibleForBanner &&
@@ -65,8 +71,43 @@ export function PwaInstallPrompt() {
 
   return (
     <>
-      {/* Calm, non-intrusive Install Barakah banner (auto-hidden when already installed) */}
-      {shouldShowBanner && (
+      {/* Compact 1-tap "Install App" pill on the Home Feed (triggers direct download/install) */}
+      {shouldShowPrompt && isFeedRoute && (
+        <aside
+          aria-label="Install Barakah App"
+          className="fixed top-13 inset-x-0 z-40 px-3 flex justify-center pointer-events-none"
+        >
+          <div className="pointer-events-auto inline-flex items-center gap-1.5 pl-1.5 pr-1 py-1 rounded-full bg-black/75 backdrop-blur-md border border-white/15 shadow-lg text-white">
+            <button
+              type="button"
+              onClick={() => {
+                void triggerInstall();
+              }}
+              className="inline-flex items-center gap-2 pl-0.5 pr-2 py-1 rounded-full hover:bg-white/10 active:scale-95 transition-all cursor-pointer"
+            >
+              <img
+                src="/icons/icon-192.png?v=3"
+                alt=""
+                className="w-6 h-6 rounded-full shrink-0 object-cover"
+              />
+              <span className="text-xs leading-4 font-semibold tracking-wide whitespace-nowrap">
+                Install App
+              </span>
+            </button>
+            <button
+              type="button"
+              aria-label="Dismiss install prompt"
+              onClick={dismissBanner}
+              className="w-7 h-7 rounded-full flex items-center justify-center text-white/75 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+            >
+              <MaterialIcon name="close" className="text-sm" />
+            </button>
+          </div>
+        </aside>
+      )}
+
+      {/* Calm, non-intrusive Install Barakah banner on Library / Saved / Profile / Welcome */}
+      {shouldShowPrompt && !isFeedRoute && (
         <aside
           aria-label="Install Barakah App"
           className={`fixed inset-x-0 z-40 px-3 pointer-events-none ${
@@ -165,15 +206,78 @@ export function PwaInstallPrompt() {
             </div>
           </div>
 
-          {isIos ? (
+          {platform === "ios-inapp" ? (
             <ol className="flex flex-col gap-2.5 text-sm leading-5 text-on-surface">
               <li className="flex items-start gap-2.5 p-3 rounded-2xl bg-surface-container-low">
                 <span className="w-6 h-6 rounded-full bg-primary-dark text-on-primary text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
                   1
                 </span>
                 <span>
-                  Tap the <strong>Share</strong> icon in Safari&apos;s bottom
-                  toolbar.
+                  Open this page in <strong>Safari</strong> first (tap the
+                  browser/Safari icon in the corner).
+                </span>
+              </li>
+              <li className="flex items-start gap-2.5 p-3 rounded-2xl bg-surface-container-low">
+                <span className="w-6 h-6 rounded-full bg-primary-dark text-on-primary text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
+                  2
+                </span>
+                <span>
+                  In Safari, tap{" "}
+                  <strong className="inline-flex items-center gap-0.5 align-bottom">
+                    Share
+                    <MaterialIcon
+                      name="ios_share"
+                      className="text-base text-primary-dark"
+                    />
+                  </strong>{" "}
+                  then tap <strong>Add to Home Screen</strong>.
+                </span>
+              </li>
+            </ol>
+          ) : platform === "ios-chrome" ? (
+            <ol className="flex flex-col gap-2.5 text-sm leading-5 text-on-surface">
+              <li className="flex items-start gap-2.5 p-3 rounded-2xl bg-surface-container-low">
+                <span className="w-6 h-6 rounded-full bg-primary-dark text-on-primary text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
+                  1
+                </span>
+                <span>
+                  Tap the{" "}
+                  <strong className="inline-flex items-center gap-0.5 align-bottom">
+                    Share
+                    <MaterialIcon
+                      name="ios_share"
+                      className="text-base text-primary-dark"
+                    />
+                  </strong>{" "}
+                  icon in Chrome&apos;s top-right address bar.
+                </span>
+              </li>
+              <li className="flex items-start gap-2.5 p-3 rounded-2xl bg-surface-container-low">
+                <span className="w-6 h-6 rounded-full bg-primary-dark text-on-primary text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
+                  2
+                </span>
+                <span>
+                  Scroll down and tap <strong>Add to Home Screen</strong>, then
+                  tap <strong>Add</strong>.
+                </span>
+              </li>
+            </ol>
+          ) : isIos ? (
+            <ol className="flex flex-col gap-2.5 text-sm leading-5 text-on-surface">
+              <li className="flex items-start gap-2.5 p-3 rounded-2xl bg-surface-container-low">
+                <span className="w-6 h-6 rounded-full bg-primary-dark text-on-primary text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">
+                  1
+                </span>
+                <span>
+                  Tap the{" "}
+                  <strong className="inline-flex items-center gap-0.5 align-bottom">
+                    Share
+                    <MaterialIcon
+                      name="ios_share"
+                      className="text-base text-primary-dark"
+                    />
+                  </strong>{" "}
+                  icon in Safari&apos;s bottom toolbar.
                 </span>
               </li>
               <li className="flex items-start gap-2.5 p-3 rounded-2xl bg-surface-container-low">
