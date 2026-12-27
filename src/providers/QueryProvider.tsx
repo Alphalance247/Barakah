@@ -8,7 +8,14 @@ import {
   QueryClientProvider,
 } from "@tanstack/react-query";
 import { GlobalErrorToast } from "@/components/common/GlobalErrorToast";
+import { useTheme } from "@/hooks/useTheme";
 import { showErrorToast } from "@/lib/errorToast";
+
+function ThemeSynchronizer() {
+  // Keeps `<html data-theme>` and `<meta name="color-scheme">` synced across every route, tab, and OS switch
+  useTheme();
+  return null;
+}
 
 interface QueryProviderProps {
   children: React.ReactNode;
@@ -48,6 +55,7 @@ export function QueryProvider({ children }: QueryProviderProps) {
 
   return (
     <QueryClientProvider client={queryClient}>
+      <ThemeSynchronizer />
       {children}
       <GlobalErrorToast />
     </QueryClientProvider>

@@ -60,7 +60,7 @@ export interface UserProfileResponse {
   is_verified_creator: boolean;
   notifications_enabled?: boolean;
   badge_title: string;
-  daily_watch_limit: 20 | 30 | 50;
+  daily_watch_limit: 30 | 50 | 75;
   extra_quota_granted?: number;
   effective_limit?: number;
   watched_today: number;
@@ -108,7 +108,7 @@ function formatCompactCount(count: number): string {
 export function ProfileView() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { theme, toggleTheme } = useTheme();
+  const { theme, preference, toggleTheme, setThemePreference } = useTheme();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
 
@@ -151,13 +151,17 @@ export function ProfileView() {
     sanitizeAvatarUrl(cookieUser?.avatar_url)
   );
   const [pendingAvatarFile, setPendingAvatarFile] = useState<File | null>(null);
-  const [dailyLimit, setDailyLimit] = useState<20 | 30 | 50>(
-    (cookieUser?.daily_watch_limit as 20 | 30 | 50) || 20
+  const normalizeDailyLimit = (value?: number | null): 30 | 50 | 75 => {
+    if (value === 50 || value === 75) return value;
+    return 30;
+  };
+  const [dailyLimit, setDailyLimit] = useState<30 | 50 | 75>(
+    normalizeDailyLimit(cookieUser?.daily_watch_limit)
   );
   const [notificationsEnabled, setNotificationsEnabled] = useState<boolean>(
     Boolean(cookieUser?.notifications_enabled)
   );
-  const [pendingLimit, setPendingLimit] = useState<20 | 30 | 50>(20);
+  const [pendingLimit, setPendingLimit] = useState<30 | 50 | 75>(30);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   const triggerToast = (msg: string) => {
@@ -235,9 +239,9 @@ export function ProfileView() {
     setAvatarUrl(cleanAvatar);
     setPendingAvatarUrl(cleanAvatar);
     if (
-      p.daily_watch_limit === 20 ||
       p.daily_watch_limit === 30 ||
-      p.daily_watch_limit === 50
+      p.daily_watch_limit === 50 ||
+      p.daily_watch_limit === 75
     ) {
       setDailyLimit(p.daily_watch_limit);
     }
@@ -312,7 +316,7 @@ export function ProfileView() {
 
   // Optimistic mutation for updating Daily Watch Limit (`PATCH /api/v1/profiles/me/watch-limit`)
   const updateWatchLimitMutation = useMutation({
-    mutationFn: (newLimit: 20 | 30 | 50) =>
+    mutationFn: (newLimit: 30 | 50 | 75) =>
       apiRequest<UserProfileResponse>("/profiles/me/watch-limit", {
         method: "PATCH",
         data: { daily_watch_limit: newLimit },
@@ -1176,33 +1180,56 @@ export function ProfileView() {
 
             <div className="bg-surface-container-lowest rounded-xl p-2 shadow-2xs flex flex-col divide-y divide-surface-container-high/50">
               {/* Dark mode */}
-              <div className="w-full flex items-center justify-between py-2 px-1">
-                <div className="flex items-center gap-2 min-w-0">
-                  <div className="w-8 h-8 rounded-full bg-surface-container text-primary-dark flex items-center justify-center shrink-0">
-                    <MaterialIcon name="dark_mode" className="text-lg" />
+              <div className="w-full min-h-12 flex items-center justify-between py-2 px-1 gap-2">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 rounded-full bg-surface-container text-primary-dark flex items-center justify-center shrink-0">
+                    <MaterialIcon
+                      name={theme === "dark" ? "dark_mode" : "light_mode"}
+                      className="text-lg"
+                    />
                   </div>
-                  <span className="text-xs leading-4 text-on-surface font-medium">
-                    Dark mode
-                  </span>
+                  <div className="flex flex-col min-w-0">
+                    <span className="text-sm leading-5 text-on-surface font-medium">
+                      Dark mode
+                    </span>
+                    <span className="text-xs leading-4 text-on-surface-variant">
+                      {preference === "system"
+                        ? `Auto (${theme === "dark" ? "Dark" : "Light"})`
+                        : theme === "dark"
+                          ? "Dark theme enabled"
+                          : "Light theme enabled"}
+                    </span>
+                  </div>
                 </div>
-                <button
-                  aria-checked={theme === "dark"}
-                  aria-label="Toggle dark mode"
-                  onClick={toggleTheme}
-                  className={`w-10 h-6 rounded-full p-0.5 transition-colors duration-200 flex items-center cursor-pointer ${
-                    theme === "dark"
-                      ? "bg-primary-dark"
-                      : "bg-surface-container-highest"
-                  }`}
-                  role="switch"
-                  type="button"
-                >
-                  <span
-                    className={`w-5 h-5 rounded-full bg-surface-container-lowest shadow-2xs transition-transform duration-200 ${
-                      theme === "dark" ? "translate-x-4" : "translate-x-0"
+                <div className="flex items-center gap-2 shrink-0">
+                  {preference !== "system" && (
+                    <button
+                      type="button"
+                      onClick={() => setThemePreference("system")}
+                      className="px-2.5 py-1 rounded-full bg-surface-container text-[11px] leading-4 font-medium text-on-surface-variant hover:text-primary-dark transition-colors cursor-pointer"
+                    >
+                      Auto
+                    </button>
+                  )}
+                  <button
+                    aria-checked={theme === "dark"}
+                    aria-label="Toggle dark mode"
+                    onClick={toggleTheme}
+                    className={`w-11 h-6 rounded-full p-0.5 transition-colors duration-200 flex items-center cursor-pointer ${
+                      theme === "dark"
+                        ? "bg-primary-dark"
+                        : "bg-surface-container-highest"
                     }`}
-                  />
-                </button>
+                    role="switch"
+                    type="button"
+                  >
+                    <span
+                      className={`w-5 h-5 rounded-full bg-surface-container-lowest shadow-2xs transition-transform duration-200 ${
+                        theme === "dark" ? "translate-x-5" : "translate-x-0"
+                      }`}
+                    />
+                  </button>
+                </div>
               </div>
 
               {/* Notifications (persisted to backend + requests browser permission when enabled) */}
@@ -1533,7 +1560,7 @@ export function ProfileView() {
                 Daily Reflection Limit
               </label>
               <div className="grid grid-cols-3 gap-2">
-                {([20, 30, 50] as const).map((limitOption) => {
+                {([30, 50, 75] as const).map((limitOption) => {
                   const isSelected = pendingLimit === limitOption;
                   return (
                     <button

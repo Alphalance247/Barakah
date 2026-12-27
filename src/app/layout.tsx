@@ -47,6 +47,8 @@ export const viewport: Viewport = {
   initialScale: 1,
 };
 
+const THEME_INIT_SCRIPT = `(function(){try{var saved=localStorage.getItem("barakah-theme");var meta=document.querySelector('meta[name="color-scheme"]');if(saved==="light"||saved==="dark"){document.documentElement.setAttribute("data-theme",saved);if(meta)meta.setAttribute("content",saved);}else{document.documentElement.removeAttribute("data-theme");if(meta)meta.setAttribute("content","light dark");}}catch(e){}})();`;
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -56,8 +58,13 @@ export default function RootLayout({
     <html
       lang="en"
       dir="ltr"
+      suppressHydrationWarning
       className={`${plusJakartaSans.variable} ${inter.variable} ${amiri.variable} h-full antialiased`}
     >
+      <head>
+        <meta name="color-scheme" content="light dark" />
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
       <body className="min-h-full flex flex-col bg-surface text-on-surface selection:bg-primary-fixed selection:text-on-primary-fixed">
         <QueryProvider>{children}</QueryProvider>
       </body>

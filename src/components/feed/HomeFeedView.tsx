@@ -19,7 +19,11 @@ import { CommentsSheet } from "@/components/comments";
 import { BottomNav } from "@/components/layout/BottomNav";
 import { TopHeader } from "@/components/layout/TopHeader";
 import { resolveCreatorSlug } from "@/components/profile";
-import { MAX_CLIP_DURATION_SECONDS } from "@/constants/barakah";
+import {
+  DAILY_WATCH_LIMIT_OPTIONS,
+  MAX_CLIP_DURATION_SECONDS,
+  type DailyWatchLimitOption,
+} from "@/constants/barakah";
 import { MaterialIcon } from "@/components/common/MaterialIcon";
 import { ReportClipSheet } from "@/components/moderation";
 import { UserAvatarButton } from "@/components/common/UserAvatarButton";
@@ -32,8 +36,10 @@ import {
   apiRequest,
   getCookieAuthUser,
   isUserAuthenticated,
+  updateCookieAuthUser,
 } from "@/lib/apiClient";
 import { resolveCdnMediaUrl } from "@/lib/cdnUrl";
+import { syncCreatorFollowInCaches } from "@/lib/followSync";
 import {
   useRealtimeInteractions,
   type RealtimeInteractionEvent,
@@ -382,7 +388,7 @@ export function SingleReelStage({
           onClipWatchedRef.current(clip.id, clip.slot_index);
         }
 
-        // Enforce strict 2-minute (120s) cutoff or exact video end
+        // Enforce strict 3-minute (180s) cutoff or exact video end
         if (vid.currentTime >= effDuration - 0.04 && !hasEndedRef.current) {
           if (onClipWatchedRef.current && !hasReportedWatchedRef.current) {
             hasReportedWatchedRef.current = true;
@@ -807,6 +813,7 @@ export function SingleReelStage({
       }),
     onSuccess: (res) => {
       setIsFollowing(res.is_following);
+      syncCreatorFollowInCaches(queryClient, targetScholarSlug, res.is_following);
       onShowToast(
         res.is_following
           ? `Following ${clip.scholar}`
@@ -820,6 +827,7 @@ export function SingleReelStage({
     },
     onError: (_err, ctx) => {
       setIsFollowing(ctx.prevFollowing);
+      syncCreatorFollowInCaches(queryClient, targetScholarSlug, ctx.prevFollowing);
       onShowToast("Could not update follow status. Please try again.");
     },
   });
@@ -1362,6 +1370,11 @@ export function SingleReelStage({
                 }
                 const prevFollowing = isFollowing;
                 setIsFollowing(!prevFollowing);
+                syncCreatorFollowInCaches(
+                  queryClient,
+                  targetScholarSlug,
+                  !prevFollowing
+                );
                 followMutation.mutate({ prevFollowing });
               }}
               className="h-7 sm:h-8 px-2.5 sm:px-3 rounded-full bg-primary-container/85 hover:bg-primary-container text-primary-fixed border border-primary-fixed/30 backdrop-blur-md text-xs leading-none font-semibold tracking-wide active:scale-95 transition-all shrink-0 whitespace-nowrap flex items-center gap-1 shadow-2xs cursor-pointer"
@@ -1493,6 +1506,10 @@ export function HomeFeedView({
   const [isRefreshingFeed, setIsRefreshingFeed] = useState(false);
 
   const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const limitDialogRef = useRef<HTMLDialogElement | null>(null);
+  const [showLimitUpgradeDialog, setShowLimitUpgradeDialog] = useState(false);
+  const [selectedUpgradeLimit, setSelectedUpgradeLimit] =
+    useState<DailyWatchLimitOption>(50);
   const [alignedTabKey, setAlignedTabKey] = useState<string>("");
   const [appliedFocusId, setAppliedFocusId] = useState<string>("");
   const reportedSlotsRef = useRef<Set<number>>(new Set());
@@ -1811,8 +1828,58 @@ export function HomeFeedView({
         );
       }
       markWatchedMutation.mutate({ clipId, slotIndex });
+
+      // Near-end mindful limit upgrade prompt (at most once per Fajr cycle per tier when <= 3 clips remain)
+      if (
+        mode === "feed" &&
+        feedTab === "explore" &&
+        isUserAuthenticated() &&
+        typeof slotIndex === "number"
+      ) {
+        const curLimit = lastPage?.daily_limit ?? firstPage?.daily_limit ?? 30;
+        const curEffective =
+          lastPage?.effective_limit ?? firstPage?.effective_limit ?? totalDeckCount;
+        const higherTiers = DAILY_WATCH_LIMIT_OPTIONS.filter((opt) => opt > curLimit);
+        const carried = firstPage?.carried_watched_count ?? 0;
+        const remainingAfterThis = curEffective - (carried + slotIndex + 1);
+        const cycleKey = firstPage?.fajr_cycle_date ?? "today";
+        if (
+          higherTiers.length > 0 &&
+          curEffective >= 5 &&
+          remainingAfterThis <= 3 &&
+          remainingAfterThis > 0
+        ) {
+          const storageKey = `barakah_limit_prompt:${cycleKey}:${curLimit}`;
+          let alreadyShown = false;
+          try {
+            alreadyShown = window.sessionStorage.getItem(storageKey) === "1";
+          } catch {
+            alreadyShown = false;
+          }
+          if (!alreadyShown) {
+            try {
+              window.sessionStorage.setItem(storageKey, "1");
+            } catch {
+              // Ignore storage errors
+            }
+            setSelectedUpgradeLimit(higherTiers[0]);
+            setShowLimitUpgradeDialog(true);
+          }
+        }
+      }
     },
-    [markWatchedMutation]
+    [
+      markWatchedMutation,
+      mode,
+      feedTab,
+      lastPage?.daily_limit,
+      lastPage?.effective_limit,
+      firstPage?.daily_limit,
+      firstPage?.effective_limit,
+      firstPage?.carried_watched_count,
+      firstPage?.fajr_cycle_date,
+      totalDeckCount,
+    ]
   );
 
   // Persist +10 quota extension onto backend `DailyWatchSession` and seamlessly append newly unlocked clips below
@@ -1927,6 +1994,124 @@ export function HomeFeedView({
       );
     }
   };
+
+  // Upgrade permanent daily watch limit (e.g. 30 -> 50 or 75) when prompted near end of session
+  const upgradeDailyLimitMutation = useMutation({
+    mutationFn: (newLimit: DailyWatchLimitOption) =>
+      apiRequest<{
+        daily_watch_limit: number;
+        effective_limit?: number;
+      }>("/profiles/me/watch-limit", {
+        method: "PATCH",
+        data: { daily_watch_limit: newLimit },
+      }),
+    onSuccess: async (updatedProfile, newLimit) => {
+      updateCookieAuthUser({
+        daily_watch_limit: updatedProfile.daily_watch_limit,
+      });
+      setShowLimitUpgradeDialog(false);
+
+      const activeQueryKey = [
+        "home-feed",
+        "explore",
+        focusClipId || "",
+        currentRefreshSeed ?? 0,
+      ];
+      const prevVisibleCount = visibleClips.length;
+
+      // Seamlessly expand today's deck below the viewer's current slot without resetting scroll position
+      if (prevVisibleCount > 0 && feedTab === "explore") {
+        const lastLoadedSlot =
+          visibleClips[prevVisibleCount - 1]?.slot_index ?? prevVisibleCount - 1;
+        const nextCursor = lastLoadedSlot + 1;
+        try {
+          const appendedPage = await apiRequest<FiniteFeedApiResponse>("/feed", {
+            method: "GET",
+            params: {
+              tab: "explore",
+              cursor: nextCursor,
+              limit: FEED_PAGE_SIZE,
+              refresh_seed: currentRefreshSeed,
+              tz: userTimeZone || undefined,
+            },
+          });
+
+          queryClient.setQueryData<{
+            pages: FiniteFeedApiResponse[];
+            pageParams: (number | undefined)[];
+          }>(activeQueryKey, (old) => {
+            if (!old) return old;
+            const updatedPages = old.pages.map((p) => ({
+              ...p,
+              daily_limit: appendedPage.daily_limit,
+              effective_limit: appendedPage.effective_limit,
+              total_deck_count: appendedPage.total_deck_count,
+              is_caught_up: false,
+            }));
+            if (appendedPage.clips.length > 0) {
+              return {
+                pages: [...updatedPages, appendedPage],
+                pageParams: [...old.pageParams, nextCursor],
+              };
+            }
+            return {
+              pages: updatedPages,
+              pageParams: old.pageParams,
+            };
+          });
+          queryClient.invalidateQueries({ queryKey: ["my-profile"] });
+          showToast(`Daily limit upgraded to ${newLimit} clips / day`);
+          return;
+        } catch {
+          // Fall through to clean invalidation if incremental append fails
+        }
+      }
+
+      queryClient.invalidateQueries({ queryKey: ["home-feed"] });
+      queryClient.invalidateQueries({ queryKey: ["my-profile"] });
+      showToast(`Daily limit upgraded to ${newLimit} clips / day`);
+    },
+    onError: (err) => {
+      showToast(
+        err instanceof Error
+          ? err.message
+          : "Could not update your daily limit right now."
+      );
+    },
+  });
+
+  // Near-end mindful limit upgrade prompt: triggers once per Fajr cycle per limit tier when <= 3 clips remain
+  const currentDailyLimit =
+    lastPage?.daily_limit ?? firstPage?.daily_limit ?? 30;
+  const fajrCycleKey = firstPage?.fajr_cycle_date ?? "today";
+  const higherLimitOptions = DAILY_WATCH_LIMIT_OPTIONS.filter(
+    (opt) => opt > currentDailyLimit
+  );
+
+  const dismissLimitPromptForToday = useCallback(() => {
+    setShowLimitUpgradeDialog(false);
+    if (typeof window !== "undefined") {
+      try {
+        window.sessionStorage.setItem(
+          `barakah_limit_prompt:${fajrCycleKey}:${currentDailyLimit}`,
+          "1"
+        );
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  }, [fajrCycleKey, currentDailyLimit]);
+
+  // Synchronize native <dialog> top-layer modal open/close state cleanly (Modern Web Guidance)
+  useEffect(() => {
+    const dialog = limitDialogRef.current;
+    if (!dialog) return;
+    if (showLimitUpgradeDialog && !dialog.open) {
+      dialog.showModal();
+    } else if (!showLimitUpgradeDialog && dialog.open) {
+      dialog.close();
+    }
+  }, [showLimitUpgradeDialog]);
 
   const redirectToLogin = useCallback(() => {
     router.push("/auth?mode=login&next=/feed");
@@ -2300,6 +2485,126 @@ export function HomeFeedView({
           onReported={(msg) => showToast(msg)}
         />
       )}
+
+      {/* Mindful Near-End Daily Watch Limit Upgrade Modal (Native <dialog>) */}
+      <dialog
+        ref={limitDialogRef}
+        aria-labelledby="daily-limit-upgrade-title"
+        onClose={() => {
+          const dialog = limitDialogRef.current;
+          if (dialog) dialog.returnValue = "";
+          dismissLimitPromptForToday();
+        }}
+        onPointerDown={(e) => {
+          const dialog = limitDialogRef.current;
+          if (!dialog || upgradeDailyLimitMutation.isPending) return;
+          const r = dialog.getBoundingClientRect();
+          const outside =
+            e.clientX < r.left ||
+            e.clientX > r.right ||
+            e.clientY < r.top ||
+            e.clientY > r.bottom;
+          if (outside) {
+            dialog.dataset.backdropPress = "1";
+          } else {
+            delete dialog.dataset.backdropPress;
+          }
+        }}
+        onPointerUp={(e) => {
+          const dialog = limitDialogRef.current;
+          if (!dialog || upgradeDailyLimitMutation.isPending) return;
+          const r = dialog.getBoundingClientRect();
+          const outside =
+            e.clientX < r.left ||
+            e.clientX > r.right ||
+            e.clientY < r.top ||
+            e.clientY > r.bottom;
+          if (dialog.dataset.backdropPress === "1" && outside) {
+            delete dialog.dataset.backdropPress;
+            dismissLimitPromptForToday();
+          }
+        }}
+        className="m-auto w-[calc(100%-2rem)] max-w-sm rounded-3xl bg-surface-container-lowest text-on-surface p-6 shadow-2xl border border-surface-container-high/70 backdrop:bg-black/65"
+      >
+        <div className="flex flex-col gap-4">
+          <div className="flex items-start gap-3">
+            <div className="w-11 h-11 rounded-2xl bg-surface-container text-primary-dark flex items-center justify-center shrink-0">
+              <MaterialIcon name="self_improvement" className="text-2xl" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <h1
+                id="daily-limit-upgrade-title"
+                className="text-lg leading-6 font-bold text-on-surface"
+              >
+                Nearing your daily limit
+              </h1>
+              <p className="text-sm leading-5 text-on-surface-variant mt-1">
+                You&apos;re almost done with today&apos;s {currentDailyLimit}
+                -clip reflection quota. Would you like to upgrade your daily
+                limit, or keep your current pace?
+              </p>
+            </div>
+          </div>
+
+          {higherLimitOptions.length > 0 && (
+            <div className="flex flex-col gap-2">
+              <span className="text-xs leading-4 font-semibold text-on-surface-variant">
+                Choose a new daily limit
+              </span>
+              <div
+                className={`grid gap-2 ${
+                  higherLimitOptions.length === 1 ? "grid-cols-1" : "grid-cols-2"
+                }`}
+              >
+                {higherLimitOptions.map((option) => {
+                  const isSelected = selectedUpgradeLimit === option;
+                  return (
+                    <button
+                      key={option}
+                      type="button"
+                      onClick={() => setSelectedUpgradeLimit(option)}
+                      className={`min-h-12 px-4 rounded-2xl text-sm leading-5 font-semibold transition-colors cursor-pointer ${
+                        isSelected
+                          ? "bg-primary-dark text-on-primary shadow-2xs"
+                          : "bg-surface-container text-on-surface hover:bg-surface-container-high"
+                      }`}
+                    >
+                      {option} clips / day
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          <div className="flex items-center gap-2.5 pt-1">
+            <button
+              type="button"
+              autoFocus
+              disabled={upgradeDailyLimitMutation.isPending}
+              onClick={dismissLimitPromptForToday}
+              className="flex-1 min-h-12 px-4 rounded-3xl bg-surface-container text-on-surface text-sm leading-5 font-semibold hover:bg-surface-container-high transition-colors cursor-pointer disabled:opacity-60"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={
+                upgradeDailyLimitMutation.isPending ||
+                higherLimitOptions.length === 0
+              }
+              onClick={() =>
+                upgradeDailyLimitMutation.mutate(selectedUpgradeLimit)
+              }
+              className="flex-1 min-h-12 px-4 rounded-3xl bg-primary-dark text-on-primary text-sm leading-5 font-semibold shadow-sm hover:opacity-95 transition-opacity cursor-pointer disabled:opacity-60"
+            >
+              {upgradeDailyLimitMutation.isPending
+                ? "Updating..."
+                : `Upgrade (${selectedUpgradeLimit})`}
+            </button>
+          </div>
+        </div>
+      </dialog>
     </div>
   );
 }

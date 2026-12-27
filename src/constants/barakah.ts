@@ -35,7 +35,9 @@ export const BARAKAH_GENDERS = [
   { id: "unspecified", label: "Prefer not to say" },
 ] as const;
 
-export const SESSION_CLIP_LIMIT = 20;
+export const SESSION_CLIP_LIMIT = 30;
+export const DAILY_WATCH_LIMIT_OPTIONS = [30, 50, 75] as const;
+export type DailyWatchLimitOption = (typeof DAILY_WATCH_LIMIT_OPTIONS)[number];
 export const MIN_ONBOARDING_TOPICS = 3;
-/** Every video uploaded or played in Barakah is capped at 2 minutes (120 seconds) and auto-trimmed if longer */
-export const MAX_CLIP_DURATION_SECONDS = 120;
+/** Every video uploaded or played in Barakah is capped at 3 minutes (180 seconds) and auto-trimmed if longer */
+export const MAX_CLIP_DURATION_SECONDS = 180;

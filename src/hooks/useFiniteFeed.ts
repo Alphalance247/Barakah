@@ -4,7 +4,7 @@ import { useState, useCallback } from "react";
 import { SESSION_CLIP_LIMIT } from "@/constants/barakah";
 
 /**
- * Manages the finite-by-design home feed session (default 20 clips).
+ * Manages the finite-by-design home feed session (default 30 clips).
  * Once the user finishes the session limit, isCaughtUp becomes true
  * to display the "You're all caught up, alhamdulillah" screen.
  */

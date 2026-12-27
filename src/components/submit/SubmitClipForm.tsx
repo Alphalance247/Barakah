@@ -159,7 +159,7 @@ export function SubmitClipForm() {
       const cleanName = file.name.replace(/\.[^/.]+$/, "") || "Uploaded Media";
 
       if (isVideo) {
-        // Probe real video duration asynchronously and automatically trim any video > 2 minutes (120s)
+        // Probe real video duration asynchronously and automatically trim any video > 3 minutes (180s)
         const probeVideo = document.createElement("video");
         probeVideo.preload = "metadata";
         probeVideo.src = url;
@@ -194,7 +194,7 @@ export function SubmitClipForm() {
             setPickerError(
               `Video automatically trimmed from ${formatDurationSeconds(
                 rawSeconds
-              )} to the 02:00 (2-minute) Barakah maximum.`
+              )} to the 03:00 (3-minute) Barakah maximum.`
             );
           }
         };
@@ -636,7 +636,7 @@ export function SubmitClipForm() {
                       <span className="text-xs leading-4 text-white font-medium truncate">
                         {activeItem.mediaType === "video"
                           ? `${activeItem.duration ?? "00:00"}${
-                              activeItem.wasAutoTrimmed ? " (Trimmed 02:00)" : ""
+                              activeItem.wasAutoTrimmed ? " (Trimmed 03:00)" : ""
                             } • ${activeItem.sizeLabel}`
                           : `Photo • ${activeItem.sizeLabel}`}
                       </span>
@@ -693,7 +693,7 @@ export function SubmitClipForm() {
                       Up to 100 MB
                     </span>
                     <span className="px-2.5 py-1 rounded-full bg-surface-container-low">
-                      Max 02:00 Reel
+                      Max 03:00 Reel
                     </span>
                     <span className="px-2.5 py-1 rounded-full bg-surface-container-low">
                       MP4 • MOV • JPG • PNG

@@ -104,7 +104,7 @@ const GUIDELINES: GuidelineRule[] = [
     id: "technical",
     title: "File Format & Length",
     summary:
-      "Clips must be valid video or image files up to 50 MB. Videos longer than 2 minutes (02:00) are automatically trimmed.",
+      "Clips must be valid video or image files up to 100 MB. Videos longer than 3 minutes (03:00) are automatically trimmed.",
     tip: "Export as MP4 (H.264) for video or JPG/PNG/WebP for images and try uploading again.",
   },
 ];

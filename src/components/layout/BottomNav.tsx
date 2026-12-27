@@ -90,7 +90,7 @@ export function BottomNav({
             href="/submit"
             className={
               isDark
-                ? "w-10 h-10 rounded-full bg-primary-container border border-primary-fixed/30 text-white flex items-center justify-center shadow-[0_4px_14px_rgba(15,92,77,0.45)] hover:scale-105 active:scale-95 transition-all"
+                ? "w-10 h-10 rounded-full bg-[#0F5C4D] border border-white/25 text-white flex items-center justify-center shadow-[0_4px_14px_rgba(15,92,77,0.45)] hover:scale-105 active:scale-95 transition-all"
                 : "w-10 h-10 rounded-full bg-primary-container text-on-primary flex items-center justify-center shadow-[0_4px_14px_rgba(15,92,77,0.3)] hover:scale-105 active:scale-95 transition-all"
             }
           >

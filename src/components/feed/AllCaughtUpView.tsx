@@ -15,7 +15,7 @@ interface AllCaughtUpViewProps {
 }
 
 export function AllCaughtUpView({
-  watchedCount = 20,
+  watchedCount = 30,
   resetTimeLabel = "Resets daily at Fajr",
   canExtend = true,
   onWatchMore,

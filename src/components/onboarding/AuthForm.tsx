@@ -103,7 +103,9 @@ export function AuthForm({ initialMode = "signup" }: AuthFormProps) {
               ? new URLSearchParams(window.location.search).get("next")
               : null;
           const safeNext = sanitizeNextPath(rawNext);
-          router.replace(safeNext || "/feed");
+          router.replace(
+            safeNext && safeNext !== "/onboarding" ? safeNext : "/feed",
+          );
           return;
         }
 
@@ -217,12 +219,19 @@ export function AuthForm({ initialMode = "signup" }: AuthFormProps) {
           : null;
       const safeNextQuery = sanitizeNextPath(rawNext);
       const mustVerifyEmail = res.user?.is_email_verified === false;
+      const mustCompleteOnboarding = res.user?.onboarding_completed === false;
       const baseNextStep = mustVerifyEmail
         ? res.next_step ||
           `/verify-email?email=${encodeURIComponent(res.user.email)}`
-        : (!isSignup && safeNextQuery) ||
-          res.next_step ||
-          (isSignup ? "/verify-email" : "/feed");
+        : mustCompleteOnboarding
+          ? "/onboarding"
+          : (!isSignup && safeNextQuery && safeNextQuery !== "/onboarding"
+              ? safeNextQuery
+              : null) ||
+            (res.next_step && res.next_step !== "/onboarding"
+              ? res.next_step
+              : null) ||
+            (isSignup ? "/verify-email" : "/feed");
       router.push(baseNextStep);
     },
     onError: (err) => {

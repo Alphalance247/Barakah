@@ -18,6 +18,7 @@ import {
 } from "@/components/common/UIStates";
 import { apiRequest, isUserAuthenticated } from "@/lib/apiClient";
 import { resolveCdnMediaUrl } from "@/lib/cdnUrl";
+import { syncCreatorFollowInCaches } from "@/lib/followSync";
 
 export interface CreatorMediaItem {
   id: string;
@@ -204,6 +205,7 @@ export function PublicProfileView({ handle }: PublicProfileViewProps) {
       if (typeof res.followers_count === "number") {
         setFollowersCount(res.followers_count);
       }
+      syncCreatorFollowInCaches(queryClient, slug, res.is_following);
       queryClient.invalidateQueries({ queryKey: ["my-profile"] });
       queryClient.invalidateQueries({ queryKey: ["home-feed", "following"] });
       queryClient.invalidateQueries({ queryKey: ["public-creator", slug] });

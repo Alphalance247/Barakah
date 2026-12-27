@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -29,6 +29,51 @@ interface OnboardingTopicCard {
 export function InterestSelector() {
   const router = useRouter();
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [saveError, setSaveError] = useState<string | null>(null);
+
+  // If the user already completed topic onboarding earlier, never show this screen again
+  useEffect(() => {
+    let active = true;
+    const localUser = getCookieAuthUser();
+    if (localUser?.onboarding_completed) {
+      router.replace("/feed");
+      return;
+    }
+
+    async function verifyOnboardingStatus() {
+      try {
+        const res = await apiRequest<{
+          authenticated: boolean;
+          user: AuthUser | null;
+        }>("/auth/session", {
+          method: "GET",
+          timeout: 5000,
+          silentErrorToast: true,
+        });
+        if (!active) return;
+        if (res.authenticated && res.user) {
+          saveAuthSession(getCookieAccessToken(), res.user);
+          if (res.user.onboarding_completed) {
+            router.replace("/feed");
+            return;
+          }
+          if (
+            Array.isArray(res.user.selected_topic_slugs) &&
+            res.user.selected_topic_slugs.length > 0
+          ) {
+            setSelectedIds(res.user.selected_topic_slugs);
+          }
+        }
+      } catch {
+        // Offline or guest: allow selecting or skipping
+      }
+    }
+
+    void verifyOnboardingStatus();
+    return () => {
+      active = false;
+    };
+  }, [router]);
 
   // Fetch live topics and clip counts strictly from Django `/api/v1/auth/topics`
   const topicsQuery = useQuery({
@@ -52,6 +97,9 @@ export function InterestSelector() {
         method: "PUT",
         data: { topic_slugs: topicSlugs },
       }),
+    onMutate: () => {
+      setSaveError(null);
+    },
     onSuccess: (res) => {
       const token = getCookieAccessToken();
       const existingUser = getCookieAuthUser();
@@ -64,9 +112,14 @@ export function InterestSelector() {
           selected_topic_slugs: selectedIds,
         });
       }
+      router.replace("/feed");
     },
-    onSettled: () => {
-      router.push("/feed");
+    onError: (err) => {
+      setSaveError(
+        err instanceof Error
+          ? err.message
+          : "Could not save your topics right now. Please try again.",
+      );
     },
   });
 
@@ -292,6 +345,16 @@ export function InterestSelector() {
               </span>
             </div>
 
+            {/* Error feedback if saving preferences failed */}
+            {saveError && (
+              <p
+                role="alert"
+                className="w-full text-center text-xs leading-4 font-medium text-error bg-error-container/70 px-3 py-2 rounded-xl"
+              >
+                {saveError}
+              </p>
+            )}
+
             {/* Primary Action CTA */}
             <button
               type="button"
@@ -314,7 +377,7 @@ export function InterestSelector() {
 
             {/* Sanctuary Feed Boundary Clarification */}
             <p className="text-[11px] leading-3.5 text-on-surface-variant text-center opacity-80">
-              Your feed is finite &amp; intentionally capped at 20 clips daily.
+              Your feed is finite &amp; intentionally capped at 30 clips daily.
             </p>
           </div>
         </aside>
