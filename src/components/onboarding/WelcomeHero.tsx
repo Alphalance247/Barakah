@@ -10,7 +10,9 @@ import {
   MdOutlineEco,
   MdOutlineMail,
   MdArrowForward,
+  MdDownload,
 } from "react-icons/md";
+import { usePwaInstall } from "@/hooks/usePwaInstall";
 import {
   apiRequest,
   clearAuthSession,
@@ -23,6 +25,7 @@ import {
 export function WelcomeHero() {
   const router = useRouter();
   const [isCheckingSession, setIsCheckingSession] = useState(true);
+  const { isInstalled, triggerInstall } = usePwaInstall();
 
   useEffect(() => {
     let isMounted = true;
@@ -301,6 +304,20 @@ export function WelcomeHero() {
               className="group-hover:translate-x-0.5 transition-transform"
             />
           </button>
+
+          {/* Subtle Install App Pill (hidden once already installed as a standalone app) */}
+          {!isInstalled && (
+            <button
+              type="button"
+              onClick={() => {
+                void triggerInstall();
+              }}
+              className="mt-3 min-h-11 px-4 rounded-full bg-surface-container text-primary-dark hover:bg-surface-container-high transition-colors inline-flex items-center gap-1.5 text-xs leading-4 font-semibold cursor-pointer"
+            >
+              <MdDownload size={16} className="shrink-0" />
+              <span>Install Barakah App</span>
+            </button>
+          )}
 
           {/* Legal Compliance Footnote */}
           <p className="mt-8 text-[11px] leading-3.5 tracking-[0.02em] font-medium text-outline max-w-xs">

@@ -10,6 +10,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useTheme } from "@/hooks/useTheme";
+import { usePwaInstall } from "@/hooks/usePwaInstall";
 import { BottomNav } from "@/components/layout/BottomNav";
 import { MaterialIcon } from "@/components/common/MaterialIcon";
 import { VerificationProgressView } from "@/components/moderation";
@@ -109,6 +110,7 @@ export function ProfileView() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { theme, preference, toggleTheme, setThemePreference } = useTheme();
+  const { isInstalled, triggerInstall } = usePwaInstall();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
 
@@ -1332,6 +1334,43 @@ export function ProfileView() {
                   />
                 </Link>
               )}
+
+              {/* Install Barakah App (PWA) */}
+              <button
+                type="button"
+                disabled={isInstalled}
+                onClick={async () => {
+                  const outcome = await triggerInstall();
+                  if (outcome === "accepted") {
+                    triggerToast("Barakah app installed, alhamdulillah!");
+                  }
+                }}
+                className="w-full min-h-12 flex items-center justify-between py-2.5 px-1 hover:bg-surface-container-low transition-colors rounded-lg text-left cursor-pointer disabled:cursor-default disabled:hover:bg-transparent"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-full bg-surface-container text-primary-dark flex items-center justify-center shrink-0">
+                    <MaterialIcon
+                      name={isInstalled ? "check_circle" : "install_mobile"}
+                      className="text-lg"
+                    />
+                  </div>
+                  <div className="flex flex-col min-w-0">
+                    <span className="text-base leading-6 text-on-surface font-medium">
+                      {isInstalled ? "Barakah App Installed" : "Install Barakah App"}
+                    </span>
+                    <span className="text-xs leading-4 text-on-surface-variant">
+                      {isInstalled
+                        ? "Running as a local app on this device"
+                        : "Add to your home screen — no app store needed"}
+                    </span>
+                  </div>
+                </div>
+                {!isInstalled && (
+                  <span className="px-3 py-1 rounded-full bg-primary-dark text-on-primary text-xs leading-4 font-semibold shrink-0">
+                    Install
+                  </span>
+                )}
+              </button>
 
               {/* Community Guidelines */}
               <Link

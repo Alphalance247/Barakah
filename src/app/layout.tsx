@@ -25,16 +25,22 @@ const amiri = Amiri({
 });
 
 export const metadata: Metadata = {
+  applicationName: "Barakah",
   title: "Barakah — Scroll with benefit",
   description:
     "Verified Islamic reminders and lectures, nothing else. A calm, finite short-video and lecture app built to leave you feeling benefited.",
   manifest: "/manifest.json",
+  appleWebApp: {
+    capable: true,
+    title: "Barakah",
+    statusBarStyle: "default",
+  },
   icons: {
     icon: [
-      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
-      { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+      { url: "/icons/icon-192.png?v=3", sizes: "192x192", type: "image/png" },
+      { url: "/icons/icon-512.png?v=3", sizes: "512x512", type: "image/png" },
     ],
-    apple: [{ url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }],
+    apple: [{ url: "/icons/icon-192.png?v=3", sizes: "180x180", type: "image/png" }],
   },
 };
 

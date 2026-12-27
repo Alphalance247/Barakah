@@ -8,6 +8,7 @@ import {
   QueryClientProvider,
 } from "@tanstack/react-query";
 import { GlobalErrorToast } from "@/components/common/GlobalErrorToast";
+import { PwaInstallPrompt } from "@/components/common/PwaInstallPrompt";
 import { useTheme } from "@/hooks/useTheme";
 import { showErrorToast } from "@/lib/errorToast";
 
@@ -57,6 +58,7 @@ export function QueryProvider({ children }: QueryProviderProps) {
     <QueryClientProvider client={queryClient}>
       <ThemeSynchronizer />
       {children}
+      <PwaInstallPrompt />
       <GlobalErrorToast />
     </QueryClientProvider>
   );
