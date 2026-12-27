@@ -28,7 +28,7 @@ interface PwaInstallState {
 }
 
 const DISMISS_KEY = "barakah_pwa_banner_dismissed_at";
-const DISMISS_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+const DISMISS_TTL_MS = 3 * 24 * 60 * 60 * 1000; // 3 days
 
 let deferredPrompt: BeforeInstallPromptEvent | null = null;
 let listenersInitialized = false;

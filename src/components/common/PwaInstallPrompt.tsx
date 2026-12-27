@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { MaterialIcon } from "@/components/common/MaterialIcon";
 import { usePwaInstall } from "@/hooks/usePwaInstall";
+
+const PROMPT_DELAY_MS = 5500;
 
 const BANNER_HIDDEN_PREFIXES = [
   "/library/watch",
@@ -27,6 +29,7 @@ const BANNER_HIDDEN_PREFIXES = [
 export function PwaInstallPrompt() {
   const pathname = usePathname() || "/";
   const dialogRef = useRef<HTMLDialogElement | null>(null);
+  const [isDelayElapsed, setIsDelayElapsed] = useState(false);
   const {
     isInstalled,
     canPromptNatively,
@@ -38,6 +41,13 @@ export function PwaInstallPrompt() {
     dismissBanner,
     closeInstallGuide,
   } = usePwaInstall();
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setIsDelayElapsed(true);
+    }, PROMPT_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -57,11 +67,13 @@ export function PwaInstallPrompt() {
     !isProfileRoute &&
     !BANNER_HIDDEN_PREFIXES.some((prefix) => pathname.startsWith(prefix));
 
+  const isMobileBrowser = isIos || platform === "android";
   const shouldShowPrompt =
+    isDelayElapsed &&
     !isInstalled &&
     !bannerDismissed &&
     isRouteEligibleForBanner &&
-    (canPromptNatively || isIos);
+    (canPromptNatively || isMobileBrowser);
 
   const hasBottomNav =
     pathname.startsWith("/library") ||
