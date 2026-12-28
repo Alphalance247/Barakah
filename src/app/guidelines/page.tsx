@@ -11,17 +11,17 @@ interface GuidelineRule {
 const GUIDELINES: GuidelineRule[] = [
   {
     id: "not_islamic",
-    title: "Islamic Relevance",
+    title: "Strictly Islamic-Integrated Content",
     summary:
-      "Barakah is a dedicated space for beneficial Islamic reminders, Quran reflections, Sunnah, dua, and faith-centered learning.",
-    tip: "Share videos or graphics that clearly connect to Islamic knowledge, remembrance, or Muslim community life, and add a brief reflection in your caption.",
+      "Barakah exclusively hosts beneficial Islamic reminders, Quran & Hadith reflections, lectures, and Islamic graphics. Generic secular motivation, non-beneficial speech, or unrelated images are not permitted.",
+    tip: "Ensure every video and every image in a carousel clearly connects to Islamic knowledge, remembrance, or worship — not just the caption.",
   },
   {
     id: "music",
-    title: "No Songs or Prominent Musical Instruments",
+    title: "No Songs or Musical Instruments",
     summary:
-      "To keep Barakah calm and welcoming for all Muslims, we do not allow songs or prominent instrumental music tracks.",
-    tip: "Natural voice, Quran recitation, vocal nasheeds, soft vocal humming, and gentle ambient background sounds are all welcome.",
+      "Songs (whether secular or religious/musical videos) and audible musical instruments—including beats, synths, or strings—are not allowed on Barakah.",
+    tip: "Beneficial spoken Islamic reminders, Quran recitation, natural ambient sound, and gentle wordless background humming under speech are welcome.",
   },
   {
     id: "immodest",

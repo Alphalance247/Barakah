@@ -59,6 +59,8 @@ export interface BackendFeedClip {
   cdn_video_src?: string;
   hls_url?: string;
   poster_url: string;
+  media_type?: "VIDEO" | "IMAGE";
+  media_urls?: string[];
   aspect_ratio?: string;
   scholar: string;
   scholar_slug: string;
@@ -325,6 +327,8 @@ export function SingleReelStage({
   const [isFollowing, setIsFollowing] = useState(Boolean(clip.is_following));
   const [isCaptionExpanded, setIsCaptionExpanded] = useState(false);
   const [isShareOpen, setIsShareOpen] = useState(false);
+  const [carouselIndex, setCarouselIndex] = useState(0);
+  const carouselRef = useRef<HTMLDivElement | null>(null);
   const [streamState, setStreamState] = useState<
     "ready" | "buffering" | "network-error"
   >("ready");
@@ -905,11 +909,61 @@ export function SingleReelStage({
   const resolvedHlsSrc = clip.hls_url
     ? resolveCdnMediaUrl(clip.hls_url)
     : "";
+  const resolvedPosterSrc = clip.poster_url
+    ? resolveCdnMediaUrl(clip.poster_url)
+    : "";
+
+  const carouselImages = (() => {
+    const rawList = Array.isArray(clip.media_urls) ? clip.media_urls : [];
+    const urls = rawList
+      .map((u) => resolveCdnMediaUrl(u))
+      .filter((u): u is string => Boolean(u));
+    if (urls.length > 0) return urls;
+    if (resolvedPosterSrc) return [resolvedPosterSrc];
+    if (
+      resolvedVideoSrc &&
+      /\.(jpe?g|png|webp|gif|avif)(\?|$)/i.test(resolvedVideoSrc)
+    ) {
+      return [resolvedVideoSrc];
+    }
+    return [];
+  })();
+
+  const isImagePost =
+    clip.media_type === "IMAGE" ||
+    (!resolvedVideoSrc && carouselImages.length > 0) ||
+    /\.(jpe?g|png|webp|gif|avif)(\?|$)/i.test(resolvedVideoSrc);
+
+  // Mark photo / carousel posts as viewed after 2.5s of active reading
+  useEffect(() => {
+    if (!isActive || !isImagePost || hasReportedWatchedRef.current) return;
+    const timer = window.setTimeout(() => {
+      if (!hasReportedWatchedRef.current) {
+        hasReportedWatchedRef.current = true;
+        onClipWatchedRef.current?.(clip.id, clip.slot_index);
+      }
+    }, 2500);
+    return () => window.clearTimeout(timer);
+  }, [isActive, isImagePost, clip.id, clip.slot_index]);
+
+  const scrollToCarouselSlide = useCallback(
+    (nextIndex: number) => {
+      const container = carouselRef.current;
+      if (!container || carouselImages.length <= 1) return;
+      const clamped = Math.max(0, Math.min(nextIndex, carouselImages.length - 1));
+      container.scrollTo({
+        left: clamped * container.clientWidth,
+        behavior: "smooth",
+      });
+      setCarouselIndex(clamped);
+    },
+    [carouselImages.length]
+  );
 
   // Attach Adaptive Multi-Bitrate HLS (native on iOS Safari, hls.js on Chrome/Android/Desktop)
   // with instant 480p startLevel: 0 and automatic seamless fallback to progressive MP4.
   useEffect(() => {
-    if (!shouldMountVideo) return;
+    if (!shouldMountVideo || isImagePost) return;
     const vid = videoRef.current;
     if (!vid) return;
 
@@ -998,7 +1052,7 @@ export function SingleReelStage({
         hlsInstance = null;
       }
     };
-  }, [shouldMountVideo, resolvedHlsSrc, resolvedVideoSrc, clearWaitingTimer]);
+  }, [shouldMountVideo, isImagePost, resolvedHlsSrc, resolvedVideoSrc, clearWaitingTimer]);
 
   const scholarInitial =
     clip.scholar
@@ -1021,8 +1075,9 @@ export function SingleReelStage({
   })();
 
   const normalizedAspect = (clip.aspect_ratio || "").trim().toLowerCase();
-  const defaultCoverFill =
-    normalizedAspect === "fill"
+  const defaultCoverFill = isImagePost
+    ? normalizedAspect === "fill"
+    : normalizedAspect === "fill"
       ? true
       : normalizedAspect === "fit" || normalizedAspect === "1:1"
         ? false
@@ -1037,148 +1092,131 @@ export function SingleReelStage({
       style={{ scrollSnapStop: "always" }}
       className="snap-start snap-always shrink-0 relative w-full h-dvh overflow-hidden bg-black select-none"
     >
-      {/* Subtle Ambient Backdrop for Landscape / Square Clips (eliminates harsh dead-black bars) */}
-      {!shouldCoverFill && (
-        <div
-          aria-hidden="true"
-          className="absolute inset-0 w-full h-[calc(100dvh-3.5rem)] overflow-hidden pointer-events-none"
-        >
-          {clip.poster_url ? (
-            <img
-              src={clip.poster_url}
-              alt=""
-              className="w-full h-full object-cover scale-115 blur-2xl opacity-50 saturate-110"
-            />
-          ) : (
-            <div className="w-full h-full bg-[radial-gradient(ellipse_at_center,rgba(15,92,77,0.34)_0%,rgba(8,16,13,0.96)_72%)]" />
-          )}
-          <div className="absolute inset-0 bg-black/35" />
-        </div>
-      )}
-
-      {/* Windowed Video Player: mounts at most 3 live <video> decoders (prev, current, next) to match mobile hardware limits */}
-      {shouldMountVideo ? (
-        <video
-          ref={videoRef}
-          src={resolvedHlsSrc ? undefined : resolvedVideoSrc}
-          poster={clip.poster_url || undefined}
-          muted={isMuted}
-          playsInline
-          preload={preloadMode ?? (isActive || shouldPreload ? "auto" : "metadata")}
-          loop={false}
-          onLoadedData={() => setIsVideoFrameReady(true)}
-          onLoadedMetadata={handleLoadedMetadata}
-          onDurationChange={handleLoadedMetadata}
-          onWaiting={() => {
-            if (!isActive) return;
-            if (typeof navigator !== "undefined" && !navigator.onLine) {
-              clearWaitingTimer();
-              setStreamState("network-error");
-              return;
-            }
-            // Debounce buffering indicator by 450ms so brief network blips never flash a spinner
-            clearWaitingTimer();
-            waitingTimerRef.current = window.setTimeout(() => {
-              const vid = videoRef.current;
-              if (isActiveRef.current && vid && vid.readyState < 3 && !hasEndedRef.current) {
-                setStreamState("buffering");
-              }
-            }, 450);
-          }}
-          onCanPlay={() => {
-            clearWaitingTimer();
-            setIsVideoFrameReady(true);
-            setStreamState("ready");
-            if (isActive && pendingPlayOnCanPlayRef.current) {
-              pendingPlayOnCanPlayRef.current = false;
-              const vid = videoRef.current;
-              if (vid && vid.paused && !hasEndedRef.current) {
-                vid.muted = isMuted;
-                vid.volume = 1;
-                vid
-                  .play()
-                  .then(() => {
-                    setIsPlaying(true);
-                    if (!vid.muted) {
-                      markSessionAudioUnlocked();
-                      setAutoplayMutedByBrowser(false);
-                    }
-                  })
-                  .catch((err) => {
-                    const errName = err instanceof Error ? err.name : "";
-                    if (errName === "NotAllowedError" && !isMuted) {
-                      vid.muted = true;
-                      setAutoplayMutedByBrowser(true);
-                      vid.play().then(() => setIsPlaying(true)).catch(() => {});
-                    }
-                  });
-              }
-            }
-          }}
-          onCanPlayThrough={() => {
-            clearWaitingTimer();
-            setIsVideoFrameReady(true);
-            setStreamState("ready");
-          }}
-          onPlaying={() => {
-            clearWaitingTimer();
-            setIsVideoFrameReady(true);
-            setStreamState("ready");
-          }}
-          onError={() => {
-            clearWaitingTimer();
-            const vid = videoRef.current;
-            // If HLS failed before MP4 fallback ran, seamlessly switch to progressive MP4 instead of erroring
-            if (resolvedHlsSrc && !hlsFallbackActiveRef.current && vid && resolvedVideoSrc) {
-              hlsFallbackActiveRef.current = true;
-              pendingPlayOnCanPlayRef.current = isActiveRef.current;
-              vid.src = resolvedVideoSrc;
-              vid.load();
-              if (isActiveRef.current) {
-                vid.play().catch(() => {});
-              }
-              return;
-            }
-            if (isActiveRef.current) {
-              setStreamState("network-error");
-            }
-          }}
-          onTimeUpdate={handleTimeUpdate}
-          onEnded={handleVideoEnded}
-          className={`absolute inset-0 w-full h-[calc(100dvh-3.5rem)] transition-opacity duration-150 ${
-            shouldCoverFill
-              ? "object-cover bg-black"
-              : "object-contain bg-transparent"
-          } ${isVideoFrameReady ? "opacity-100" : "opacity-95"}`}
-        />
-      ) : (
+      {isImagePost ? (
+        /* Instagram-Style Single Photo or Multi-Image Swipeable Carousel */
         <div className="absolute inset-0 w-full h-[calc(100dvh-3.5rem)] bg-black">
-          {clip.poster_url && (
-            <img
-              src={clip.poster_url}
-              alt=""
-              loading="lazy"
-              decoding="async"
-              className={`w-full h-full opacity-90 ${
-                shouldCoverFill ? "object-cover" : "object-contain"
-              }`}
-            />
-          )}
-        </div>
-      )}
+          <div
+            ref={carouselRef}
+            onScroll={(e) => {
+              const el = e.currentTarget;
+              if (el.clientWidth > 0) {
+                const idx = Math.round(el.scrollLeft / el.clientWidth);
+                if (idx !== carouselIndex && idx >= 0 && idx < carouselImages.length) {
+                  setCarouselIndex(idx);
+                }
+              }
+            }}
+            className="w-full h-full flex overflow-x-auto snap-x snap-mandatory overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          >
+            {carouselImages.map((imgUrl, slideIdx) => (
+              <div
+                key={`${clip.id}-slide-${slideIdx}`}
+                className="relative w-full h-full shrink-0 snap-center snap-always overflow-hidden flex items-center justify-center bg-black"
+              >
+                {!shouldCoverFill && (
+                  <div
+                    aria-hidden="true"
+                    className="absolute inset-0 overflow-hidden pointer-events-none"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={imgUrl}
+                      alt=""
+                      className="w-full h-full object-cover scale-115 blur-2xl opacity-45 saturate-110"
+                    />
+                    <div className="absolute inset-0 bg-black/40" />
+                  </div>
+                )}
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={imgUrl}
+                  alt={
+                    carouselImages.length > 1
+                      ? `${clip.title || "Islamic reflection"} — slide ${slideIdx + 1} of ${carouselImages.length}`
+                      : clip.title || "Islamic reflection"
+                  }
+                  loading={isActive || shouldPreload ? "eager" : "lazy"}
+                  decoding="async"
+                  className={`relative w-full h-full transition-all duration-200 ${
+                    shouldCoverFill ? "object-cover" : "object-contain"
+                  }`}
+                />
+              </div>
+            ))}
+          </div>
 
-      {/* Optional Fill / Fit Toggle for Landscape, Square, or Fit-framed Clips */}
-      {(!isPortraitVideo || normalizedAspect === "fit" || normalizedAspect === "1:1") &&
-        isVideoFrameReady && (
+          {/* Carousel Slide Counter Badge (Top-Right, just like Instagram) */}
+          {carouselImages.length > 1 && (
+            <div className="absolute top-14 right-3 z-30 flex items-center gap-2">
+              <span className="px-2.5 py-1 rounded-full bg-black/60 backdrop-blur-md border border-white/15 text-white text-xs font-semibold tabular-nums">
+                {carouselIndex + 1} / {carouselImages.length}
+              </span>
+            </div>
+          )}
+
+          {/* Desktop Left/Right Carousel Navigation Arrows */}
+          {carouselImages.length > 1 && carouselIndex > 0 && (
+            <button
+              type="button"
+              aria-label="Previous image"
+              onClick={(e) => {
+                e.stopPropagation();
+                scrollToCarouselSlide(carouselIndex - 1);
+              }}
+              className="hidden sm:flex absolute left-3 top-1/2 -translate-y-1/2 z-30 w-10 h-10 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-md border border-white/15 text-white items-center justify-center transition-all cursor-pointer"
+            >
+              <MaterialIcon name="chevron_left" className="text-2xl" />
+            </button>
+          )}
+          {carouselImages.length > 1 && carouselIndex < carouselImages.length - 1 && (
+            <button
+              type="button"
+              aria-label="Next image"
+              onClick={(e) => {
+                e.stopPropagation();
+                scrollToCarouselSlide(carouselIndex + 1);
+              }}
+              className="hidden sm:flex absolute right-16 top-1/2 -translate-y-1/2 z-30 w-10 h-10 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-md border border-white/15 text-white items-center justify-center transition-all cursor-pointer"
+            >
+              <MaterialIcon name="chevron_right" className="text-2xl" />
+            </button>
+          )}
+
+          {/* Carousel Pagination Dots */}
+          {carouselImages.length > 1 && (
+            <div
+              className="absolute bottom-3 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/45 backdrop-blur-xs"
+              aria-label={`Image ${carouselIndex + 1} of ${carouselImages.length}`}
+            >
+              {carouselImages.map((_, dotIdx) => (
+                <button
+                  key={`${clip.id}-dot-${dotIdx}`}
+                  type="button"
+                  aria-label={`Go to image ${dotIdx + 1}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    scrollToCarouselSlide(dotIdx);
+                  }}
+                  className={`h-1.5 rounded-full transition-all duration-200 cursor-pointer ${
+                    dotIdx === carouselIndex
+                      ? "w-4 bg-secondary-container"
+                      : "w-1.5 bg-white/50 hover:bg-white/80"
+                  }`}
+                />
+              ))}
+            </div>
+          )}
+
+          {/* Fill / Fit Toggle for Photo Posts */}
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
               setManualFramingOverride(shouldCoverFill ? "fit" : "fill");
             }}
-            aria-label={shouldCoverFill ? "Fit full video" : "Fill screen"}
-            title={shouldCoverFill ? "Fit full video" : "Fill screen"}
-            className="absolute top-14 right-3 z-30 h-8 px-2.5 rounded-full bg-black/50 backdrop-blur-md border border-white/15 text-white/90 text-[11px] font-medium flex items-center gap-1 active:scale-95 transition-all cursor-pointer"
+            aria-label={shouldCoverFill ? "Fit full image" : "Fill screen"}
+            title={shouldCoverFill ? "Fit full image" : "Fill screen"}
+            className={`absolute ${carouselImages.length > 1 ? "top-24" : "top-14"} right-3 z-30 h-8 px-2.5 rounded-full bg-black/50 backdrop-blur-md border border-white/15 text-white/90 text-[11px] font-medium flex items-center gap-1 active:scale-95 transition-all cursor-pointer`}
           >
             <MaterialIcon
               name={shouldCoverFill ? "close_fullscreen" : "open_in_full"}
@@ -1186,14 +1224,168 @@ export function SingleReelStage({
             />
             <span>{shouldCoverFill ? "Fit" : "Fill"}</span>
           </button>
-        )}
+        </div>
+      ) : (
+        <>
+          {/* Subtle Ambient Backdrop for Landscape / Square Clips (eliminates harsh dead-black bars) */}
+          {!shouldCoverFill && (
+            <div
+              aria-hidden="true"
+              className="absolute inset-0 w-full h-[calc(100dvh-3.5rem)] overflow-hidden pointer-events-none"
+            >
+              {clip.poster_url ? (
+                <img
+                  src={clip.poster_url}
+                  alt=""
+                  className="w-full h-full object-cover scale-115 blur-2xl opacity-50 saturate-110"
+                />
+              ) : (
+                <div className="w-full h-full bg-[radial-gradient(ellipse_at_center,rgba(15,92,77,0.34)_0%,rgba(8,16,13,0.96)_72%)]" />
+              )}
+              <div className="absolute inset-0 bg-black/35" />
+            </div>
+          )}
 
-      {streamState !== "ready" && (
-        <VideoStreamStatusOverlay
-          status={streamState}
-          scholarName={clip.scholar}
-          onRetry={handleRetryVideoStream}
-        />
+          {/* Windowed Video Player: mounts at most 3 live <video> decoders (prev, current, next) to match mobile hardware limits */}
+          {shouldMountVideo ? (
+            <video
+              ref={videoRef}
+              src={resolvedHlsSrc ? undefined : resolvedVideoSrc}
+              poster={clip.poster_url || undefined}
+              muted={isMuted}
+              playsInline
+              preload={preloadMode ?? (isActive || shouldPreload ? "auto" : "metadata")}
+              loop={false}
+              onLoadedData={() => setIsVideoFrameReady(true)}
+              onLoadedMetadata={handleLoadedMetadata}
+              onDurationChange={handleLoadedMetadata}
+              onWaiting={() => {
+                if (!isActive) return;
+                if (typeof navigator !== "undefined" && !navigator.onLine) {
+                  clearWaitingTimer();
+                  setStreamState("network-error");
+                  return;
+                }
+                // Debounce buffering indicator by 450ms so brief network blips never flash a spinner
+                clearWaitingTimer();
+                waitingTimerRef.current = window.setTimeout(() => {
+                  const vid = videoRef.current;
+                  if (isActiveRef.current && vid && vid.readyState < 3 && !hasEndedRef.current) {
+                    setStreamState("buffering");
+                  }
+                }, 450);
+              }}
+              onCanPlay={() => {
+                clearWaitingTimer();
+                setIsVideoFrameReady(true);
+                setStreamState("ready");
+                if (isActive && pendingPlayOnCanPlayRef.current) {
+                  pendingPlayOnCanPlayRef.current = false;
+                  const vid = videoRef.current;
+                  if (vid && vid.paused && !hasEndedRef.current) {
+                    vid.muted = isMuted;
+                    vid.volume = 1;
+                    vid
+                      .play()
+                      .then(() => {
+                        setIsPlaying(true);
+                        if (!vid.muted) {
+                          markSessionAudioUnlocked();
+                          setAutoplayMutedByBrowser(false);
+                        }
+                      })
+                      .catch((err) => {
+                        const errName = err instanceof Error ? err.name : "";
+                        if (errName === "NotAllowedError" && !isMuted) {
+                          vid.muted = true;
+                          setAutoplayMutedByBrowser(true);
+                          vid.play().then(() => setIsPlaying(true)).catch(() => {});
+                        }
+                      });
+                  }
+                }
+              }}
+              onCanPlayThrough={() => {
+                clearWaitingTimer();
+                setIsVideoFrameReady(true);
+                setStreamState("ready");
+              }}
+              onPlaying={() => {
+                clearWaitingTimer();
+                setIsVideoFrameReady(true);
+                setStreamState("ready");
+              }}
+              onError={() => {
+                clearWaitingTimer();
+                const vid = videoRef.current;
+                // If HLS failed before MP4 fallback ran, seamlessly switch to progressive MP4 instead of erroring
+                if (resolvedHlsSrc && !hlsFallbackActiveRef.current && vid && resolvedVideoSrc) {
+                  hlsFallbackActiveRef.current = true;
+                  pendingPlayOnCanPlayRef.current = isActiveRef.current;
+                  vid.src = resolvedVideoSrc;
+                  vid.load();
+                  if (isActiveRef.current) {
+                    vid.play().catch(() => {});
+                  }
+                  return;
+                }
+                if (isActiveRef.current) {
+                  setStreamState("network-error");
+                }
+              }}
+              onTimeUpdate={handleTimeUpdate}
+              onEnded={handleVideoEnded}
+              className={`absolute inset-0 w-full h-[calc(100dvh-3.5rem)] transition-opacity duration-150 ${
+                shouldCoverFill
+                  ? "object-cover bg-black"
+                  : "object-contain bg-transparent"
+              } ${isVideoFrameReady ? "opacity-100" : "opacity-95"}`}
+            />
+          ) : (
+            <div className="absolute inset-0 w-full h-[calc(100dvh-3.5rem)] bg-black">
+              {clip.poster_url && (
+                <img
+                  src={clip.poster_url}
+                  alt=""
+                  loading="lazy"
+                  decoding="async"
+                  className={`w-full h-full opacity-90 ${
+                    shouldCoverFill ? "object-cover" : "object-contain"
+                  }`}
+                />
+              )}
+            </div>
+          )}
+
+          {/* Optional Fill / Fit Toggle for Landscape, Square, or Fit-framed Clips */}
+          {(!isPortraitVideo || normalizedAspect === "fit" || normalizedAspect === "1:1") &&
+            isVideoFrameReady && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setManualFramingOverride(shouldCoverFill ? "fit" : "fill");
+                }}
+                aria-label={shouldCoverFill ? "Fit full video" : "Fill screen"}
+                title={shouldCoverFill ? "Fit full video" : "Fill screen"}
+                className="absolute top-14 right-3 z-30 h-8 px-2.5 rounded-full bg-black/50 backdrop-blur-md border border-white/15 text-white/90 text-[11px] font-medium flex items-center gap-1 active:scale-95 transition-all cursor-pointer"
+              >
+                <MaterialIcon
+                  name={shouldCoverFill ? "close_fullscreen" : "open_in_full"}
+                  className="text-sm"
+                />
+                <span>{shouldCoverFill ? "Fit" : "Fill"}</span>
+              </button>
+            )}
+
+          {streamState !== "ready" && (
+            <VideoStreamStatusOverlay
+              status={streamState}
+              scholarName={clip.scholar}
+              onRetry={handleRetryVideoStream}
+            />
+          )}
+        </>
       )}
 
       {/* Calibrated Scrim Overlays */}
@@ -1263,7 +1455,7 @@ export function SingleReelStage({
       )}
 
       {/* Subtle Tap-for-Sound Pill — only shown if browser enforced muted cold-load autoplay */}
-      {isActive && autoplayMutedByBrowser && !isMuted && (
+      {!isImagePost && isActive && autoplayMutedByBrowser && !isMuted && (
         <button
           type="button"
           onClick={(e) => {
@@ -1289,24 +1481,26 @@ export function SingleReelStage({
         </button>
       )}
 
-      {/* Central Micro Play/Pause Delight Hotspot */}
-      <div
-        onClick={handleTogglePlay}
-        className="absolute inset-x-0 top-14 bottom-16 flex items-center justify-center cursor-pointer z-15"
-      >
+      {/* Central Micro Play/Pause Delight Hotspot (Video Reels only so photo carousels swipe freely) */}
+      {!isImagePost && (
         <div
-          className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-black/50 backdrop-blur-md flex items-center justify-center text-white transition-all duration-300 pointer-events-none shadow-2xl border border-white/15 ${
-            showPlayBadge || !isPlaying
-              ? "opacity-100 scale-100"
-              : "opacity-0 scale-75"
-          }`}
+          onClick={handleTogglePlay}
+          className="absolute inset-x-0 top-14 bottom-16 flex items-center justify-center cursor-pointer z-15"
         >
-          <MaterialIcon
-            name={isPlaying ? "pause" : "play_arrow"}
-            className="text-3xl sm:text-4xl"
-          />
+          <div
+            className={`w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-black/50 backdrop-blur-md flex items-center justify-center text-white transition-all duration-300 pointer-events-none shadow-2xl border border-white/15 ${
+              showPlayBadge || !isPlaying
+                ? "opacity-100 scale-100"
+                : "opacity-0 scale-75"
+            }`}
+          >
+            <MaterialIcon
+              name={isPlaying ? "pause" : "play_arrow"}
+              className="text-3xl sm:text-4xl"
+            />
+          </div>
         </div>
-      </div>
+      )}
 
       {/* Right Edge Floating Action Rail */}
       <aside className="absolute right-2.5 sm:right-3 bottom-17 z-30 flex flex-col items-center gap-2.5 sm:gap-3">
@@ -1614,24 +1808,26 @@ export function SingleReelStage({
         )}
       </div>
 
-      {/* Sleek Scrubber Timeline Progress Bar (thin visible track with generous touch target) */}
-      <div
-        role="progressbar"
-        aria-valuenow={Math.round(progressPercent)}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        onClick={handleSeekBarClick}
-        className="absolute bottom-14 inset-x-0 pt-3 z-30 cursor-pointer group"
-      >
-        <div className="w-full h-[2px] group-hover:h-[3px] bg-white/25 transition-all">
-          <div
-            className="h-full bg-secondary-container relative transition-none"
-            style={{ width: `${progressPercent}%` }}
-          >
-            <span className="absolute right-0 top-1/2 -translate-y-1/2 w-2 h-2 rounded-full bg-secondary-container shadow-[0_0_6px_rgba(254,206,101,0.85)] opacity-85 group-hover:scale-125 group-hover:opacity-100 transition-transform" />
+      {/* Sleek Scrubber Timeline Progress Bar (Video Reels only) */}
+      {!isImagePost && (
+        <div
+          role="progressbar"
+          aria-valuenow={Math.round(progressPercent)}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          onClick={handleSeekBarClick}
+          className="absolute bottom-14 inset-x-0 pt-3 z-30 cursor-pointer group"
+        >
+          <div className="w-full h-[2px] group-hover:h-[3px] bg-white/25 transition-all">
+            <div
+              className="h-full bg-secondary-container relative transition-none"
+              style={{ width: `${progressPercent}%` }}
+            >
+              <span className="absolute right-0 top-1/2 -translate-y-1/2 w-2 h-2 rounded-full bg-secondary-container shadow-[0_0_6px_rgba(254,206,101,0.85)] opacity-85 group-hover:scale-125 group-hover:opacity-100 transition-transform" />
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* Social Media Share Bottom Sheet (renders in browser top layer via native <dialog>) */}
       <ShareSheet
@@ -1649,12 +1845,11 @@ export function SingleReelStage({
                   "Beneficial Reflection",
                 topicLabel: clip.topic_label || clip.tags?.[0] || undefined,
                 creatorName: clip.scholar,
-                previewImageUrl: clip.poster_url
-                  ? resolveCdnMediaUrl(clip.poster_url)
-                  : `/api/og/clip/${encodeURIComponent(clip.id)}?v=2`,
-                kind: /\.(jpe?g|png|webp|gif|avif)(\?|$)/i.test(resolvedVideoSrc)
-                  ? "image"
-                  : "video",
+                previewImageUrl:
+                  carouselImages[0] ||
+                  resolvedPosterSrc ||
+                  `/api/og/clip/${encodeURIComponent(clip.id)}?v=2`,
+                kind: isImagePost ? "image" : "video",
                 durationLabel: `${Math.floor(Math.max(0, Math.round(actualDuration)) / 60)}:${String(Math.max(0, Math.round(actualDuration)) % 60).padStart(2, "0")}`,
               } satisfies SharePayload)
             : null

@@ -214,18 +214,38 @@ export function SubmitClipForm() {
       };
     });
 
+    const newImageItems = newItems.filter((item) => item.mediaType === "image");
+    const newHasVideo = newItems.some((item) => item.mediaType === "video");
+
     setMediaItems((prev) => [...newItems, ...prev]);
     const firstNewId = newItems[0].id;
     setSelectedId(firstNewId);
-    setMultiSelectIds((prev) =>
-      isMultiSelect
-        ? [...prev, ...newItems.map((item) => item.id)]
-        : [firstNewId]
-    );
 
-    if (newItems[0].mediaType === "image" && format === "REEL") {
+    if (!newHasVideo && newImageItems.length > 0) {
+      // Auto-enable Instagram-style carousel multi-select whenever 2+ images are picked or added
+      const existingImages = mediaItems.filter((item) => item.mediaType === "image");
+      const shouldEnableCarousel =
+        isMultiSelect ||
+        newImageItems.length > 1 ||
+        existingImages.length > 0;
+      if (shouldEnableCarousel) {
+        setIsMultiSelect(true);
+        setMultiSelectIds((prev) => {
+          const validPrev = prev.filter((id) =>
+            existingImages.some((img) => img.id === id)
+          );
+          const merged = Array.from(
+            new Set([...validPrev, ...newImageItems.map((img) => img.id)])
+          ).slice(0, 10);
+          return merged.length > 0 ? merged : [firstNewId];
+        });
+      } else {
+        setMultiSelectIds([firstNewId]);
+      }
       setFormat("POST");
-    } else if (newItems[0].mediaType === "video" && format === "POST") {
+    } else {
+      setIsMultiSelect(false);
+      setMultiSelectIds([firstNewId]);
       setFormat("REEL");
     }
   };
@@ -352,7 +372,7 @@ export function SubmitClipForm() {
       }
 
       setUploadProgressNote("Starting safety and guideline checks...");
-      const resolvedFormat: PostFormat = hasVideo ? "REEL" : format;
+      const resolvedFormat: PostFormat = hasVideo ? "REEL" : "POST";
       return apiRequest<{
         submission_id: string;
         verification_status: string;

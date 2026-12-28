@@ -12,6 +12,8 @@
 
 export interface PrefetchableClip {
   id: string;
+  media_type?: "VIDEO" | "IMAGE";
+  media_urls?: string[];
   hls_url?: string;
   cdn_video_src?: string;
   video_src?: string;
@@ -149,8 +151,16 @@ export function prefetchUpcomingClips(
     const upcoming = clips[activeIndex + offset];
     if (!upcoming) break;
 
-    // Always warm lightweight poster image first
-    warmPosterImage(upcoming.poster_url);
+    // Always warm lightweight poster / carousel images first
+    warmPosterImage(upcoming.poster_url ? resolveUrl(upcoming.poster_url) : undefined);
+    if (upcoming.media_type === "IMAGE") {
+      if (Array.isArray(upcoming.media_urls)) {
+        for (const imgUrl of upcoming.media_urls.slice(0, 3)) {
+          warmPosterImage(resolveUrl(imgUrl));
+        }
+      }
+      continue;
+    }
 
     // On constrained 3G/Save-Data, only warm poster + next 1 clip's HLS manifest
     if (isConstrained && offset > 1) continue;
