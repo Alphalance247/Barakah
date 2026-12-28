@@ -24,7 +24,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from django.conf import settings
 from django.core.cache import cache
 from django.db import IntegrityError, transaction
-from django.db.models import F
+from django.db.models import F, Q
 from django.http import FileResponse, Http404, HttpRequest, StreamingHttpResponse
 from django.utils import timezone
 from ninja import Router
@@ -32,7 +32,12 @@ from ninja import Router
 from apps.accounts.api import StructuredAPIError
 from apps.accounts.auth import get_optional_user, require_authenticated_user
 from apps.accounts.models import CreatorFollow
-from apps.common.cdn import resolve_cdn_poster_url, resolve_cdn_video_url
+from apps.common.cdn import (
+    resolve_cdn_hls_url,
+    resolve_cdn_poster_url,
+    resolve_cdn_video_url,
+    resolve_clip_media_payload,
+)
 from apps.common.ratelimit import rate_limit
 from apps.common.validators import clean_avatar_url, parse_uuid_or_none
 from apps.content.models import Clip
@@ -394,7 +399,7 @@ def get_home_feed(
     - Respects the caller's IANA timezone (`tz`) for Fajr reset boundaries.
     """
     cycle_date, reset_label = compute_current_fajr_cycle(tz)
-    max_cap = getattr(settings, "BARAKAH_MAX_CLIP_DURATION_SECONDS", 120)
+    max_cap = getattr(settings, "BARAKAH_MAX_CLIP_DURATION_SECONDS", 180)
     cdn_configured = bool(getattr(settings, "BARAKAH_CDN_BASE_URL", ""))
     safe_limit = max(1, min(int(limit), 20))
     clean_focus_id = focus_clip_id.strip()
@@ -443,7 +448,7 @@ def get_home_feed(
         )
     else:
         watch_session = None
-        daily_limit = getattr(settings, "BARAKAH_DEFAULT_DAILY_WATCH_LIMIT", 20)
+        daily_limit = getattr(settings, "BARAKAH_DEFAULT_DAILY_WATCH_LIMIT", 30)
         # Guests cannot invent arbitrary quotas from client query params
         extra_quota = 0
         effective_limit = daily_limit
@@ -452,9 +457,9 @@ def get_home_feed(
     base_approved_qs = (
         Clip.objects.filter(
             verification_status=Clip.VerificationStatus.APPROVED,
-            format=Clip.FormatChoices.REEL,
+            format__in=[Clip.FormatChoices.REEL, Clip.FormatChoices.POST],
         )
-        .exclude(video_url="")
+        .filter(~Q(video_url="") | ~Q(poster_url=""))
         .order_by("-created_at")
     )
 
@@ -555,11 +560,11 @@ def get_home_feed(
     # Optional deep-link override (`/feed?clip=<id>`) — strictly APPROVED clips (or uploader/staff)
     focus_uuid = parse_uuid_or_none(clean_focus_id) if clean_focus_id else None
     if focus_uuid:
-        focused_qs = Clip.objects.filter(id=focus_uuid).exclude(video_url="")
+        focused_qs = Clip.objects.filter(id=focus_uuid).filter(
+            ~Q(video_url="") | ~Q(poster_url="")
+        )
         if not (user and (user.is_staff or user.is_superuser)):
             if user:
-                from django.db.models import Q
-
                 focused_qs = focused_qs.filter(
                     Q(verification_status=Clip.VerificationStatus.APPROVED)
                     | Q(creator=user)
@@ -633,7 +638,11 @@ def get_home_feed(
 
     # Hydrate ONLY the <=10 Clip rows for this page!
     page_ids = list(dict.fromkeys(deck_ids[start_idx:end_idx]))
-    page_clips = Clip.objects.filter(id__in=page_ids).select_related("creator")
+    page_clips = (
+        Clip.objects.filter(id__in=page_ids)
+        .select_related("creator")
+        .prefetch_related("media_assets")
+    )
     clip_lookup = {str(c.id): c for c in page_clips}
 
     serialized_clips: list[FeedClipSchema] = []
@@ -643,7 +652,10 @@ def get_home_feed(
         if not clip:
             continue
         resolved_video = resolve_cdn_video_url(clip.resolved_video_url, request=request)
-        if not resolved_video:
+        media_type, media_urls = resolve_clip_media_payload(clip)
+        if media_type == "VIDEO" and not resolved_video:
+            continue
+        if media_type == "IMAGE" and not media_urls:
             continue
 
         uploader_name = (
@@ -675,7 +687,11 @@ def get_home_feed(
                 title=clip.title or clip.caption[:60],
                 video_src=resolved_video,
                 cdn_video_src=resolved_video,
+                hls_url=resolve_cdn_hls_url(clip.resolved_hls_url, request=request),
                 poster_url=resolve_cdn_poster_url(clip.resolved_poster_url),
+                media_type=media_type,
+                media_urls=media_urls,
+                aspect_ratio=(clip.aspect_ratio or "9:16"),
                 scholar=uploader_name,
                 scholar_slug=uploader_slug,
                 speaker_citation=speaker_citation,
@@ -777,9 +793,9 @@ def mark_clip_watched(
             str(cid)
             for cid in Clip.objects.filter(
                 verification_status=Clip.VerificationStatus.APPROVED,
-                format=Clip.FormatChoices.REEL,
+                format__in=[Clip.FormatChoices.REEL, Clip.FormatChoices.POST],
             )
-            .exclude(video_url="")
+            .filter(~Q(video_url="") | ~Q(poster_url=""))
             .order_by("-created_at")
             .values_list("id", flat=True)[: max(session_obj.effective_limit * 3, 150)]
         ]
@@ -881,9 +897,9 @@ def extend_daily_watch_session(
         catalog_ids = _get_ranked_catalog_ids(
             Clip.objects.filter(
                 verification_status=Clip.VerificationStatus.APPROVED,
-                format=Clip.FormatChoices.REEL,
+                format__in=[Clip.FormatChoices.REEL, Clip.FormatChoices.POST],
             )
-            .exclude(video_url="")
+            .filter(~Q(video_url="") | ~Q(poster_url=""))
             .order_by("-created_at"),
             user=user,
             cycle_date=cycle_date,
@@ -941,29 +957,34 @@ def refresh_daily_feed(
             "refresh_seed": refresh_seed,
         }
 
-    with transaction.atomic():
-        cycle_date, _ = compute_current_fajr_cycle(tz)
-        session_obj = get_or_create_fajr_watch_session(user, tz_name=tz, for_update=True)
-        base_refresh_qs = (
-            Clip.objects.filter(
-                verification_status=Clip.VerificationStatus.APPROVED,
-                format=Clip.FormatChoices.REEL,
-            )
-            .exclude(video_url="")
-            .order_by("-created_at")
+    cycle_date, _ = compute_current_fajr_cycle(tz)
+    # Read and rank outside the write transaction so DB locks are held for milliseconds only
+    preview_session = get_or_create_fajr_watch_session(user, tz_name=tz, for_update=False)
+    old_top_id = (
+        str(preview_session.session_deck_ids[0])
+        if preview_session.session_deck_ids
+        else ""
+    )
+    base_refresh_qs = (
+        Clip.objects.filter(
+            verification_status=Clip.VerificationStatus.APPROVED,
+            format__in=[Clip.FormatChoices.REEL, Clip.FormatChoices.POST],
         )
-        old_deck = [str(cid) for cid in (session_obj.session_deck_ids or [])]
-        old_top_id = old_deck[0] if old_deck else ""
+        .filter(~Q(video_url="") | ~Q(poster_url=""))
+        .order_by("-created_at")
+    )
+    ranked_ids = _get_ranked_catalog_ids(
+        base_refresh_qs,
+        user=user,
+        cycle_date=cycle_date,
+        effective_limit=preview_session.effective_limit,
+        seed_override=refresh_seed,
+        tz_name=tz,
+        avoid_first_id=old_top_id,
+    )
 
-        ranked_ids = _get_ranked_catalog_ids(
-            base_refresh_qs,
-            user=user,
-            cycle_date=cycle_date,
-            effective_limit=session_obj.effective_limit,
-            seed_override=refresh_seed,
-            tz_name=tz,
-            avoid_first_id=old_top_id,
-        )
+    with transaction.atomic():
+        session_obj = get_or_create_fajr_watch_session(user, tz_name=tz, for_update=True)
         old_deck, watched_slots, carried = _sync_user_daily_deck(
             session_obj,
             catalog_ids=ranked_ids,

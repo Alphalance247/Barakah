@@ -438,6 +438,104 @@ class AuthSecurityTests(TestCase):
         self.assertTrue(self.user.check_password(self.password))
         self.assertTrue(self.user.is_email_verified)
 
+    def test_profile_and_creator_endpoints_paginate_5_items_per_request(self):
+        from apps.content.models import Clip
+
+        for i in range(12):
+            Clip.objects.create(
+                creator=self.user,
+                title=f"Paginated Reminder {i + 1}",
+                caption=f"Caption {i + 1}",
+                video_url=f"https://cdn.example.com/clip_{i + 1}.mp4",
+                format=Clip.FormatChoices.REEL,
+                verification_status=Clip.VerificationStatus.APPROVED,
+                category_label="Quran",
+                filter_key="quran",
+                duration_seconds=30,
+            )
+
+        headers = {
+            "HTTP_AUTHORIZATION": f"Bearer {create_access_token(self.user)}",
+            "HTTP_HOST": "localhost",
+        }
+
+        # Public creator profile returns 5 items per page with accurate totals
+        p1 = self.client.get(
+            f"/api/v1/profiles/creators/{self.user.username}?tab=reels&offset=0&limit=5",
+            **headers,
+        )
+        self.assertEqual(p1.status_code, 200)
+        d1 = p1.json()
+        self.assertEqual(d1["uploads_count"], 12)
+        self.assertEqual(d1["reels_count"], 12)
+        self.assertEqual(len(d1["items"]), 5)
+        self.assertTrue(d1["has_more"])
+        self.assertEqual(d1["next_offset"], 5)
+
+        p2 = self.client.get(
+            f"/api/v1/profiles/creators/{self.user.username}?tab=reels&offset=5&limit=5",
+            **headers,
+        )
+        self.assertEqual(p2.status_code, 200)
+        d2 = p2.json()
+        self.assertEqual(len(d2["items"]), 5)
+        self.assertTrue(d2["has_more"])
+        self.assertEqual(d2["next_offset"], 10)
+
+        p3 = self.client.get(
+            f"/api/v1/profiles/creators/{self.user.username}?tab=reels&offset=10&limit=5",
+            **headers,
+        )
+        self.assertEqual(p3.status_code, 200)
+        d3 = p3.json()
+        self.assertEqual(len(d3["items"]), 2)
+        self.assertFalse(d3["has_more"])
+        self.assertIsNone(d3["next_offset"])
+
+        # Authenticated /profiles/me returns initial 5 lectures and exact count
+        me_resp = self.client.get("/api/v1/profiles/me", **headers)
+        self.assertEqual(me_resp.status_code, 200)
+        me_data = me_resp.json()
+        self.assertEqual(me_data["uploads_count"], 12)
+        self.assertEqual(len(me_data["lectures"]), 5)
+        self.assertTrue(me_data["lectures_has_more"])
+
+        # /profiles/me/items paginates cleanly in chunks of 5
+        me_page2 = self.client.get(
+            "/api/v1/profiles/me/items?tab=lectures&offset=5&limit=5",
+            **headers,
+        )
+        self.assertEqual(me_page2.status_code, 200)
+        mp2 = me_page2.json()
+        self.assertEqual(len(mp2["items"]), 5)
+        self.assertTrue(mp2["has_more"])
+        self.assertEqual(mp2["next_offset"], 10)
+
+    def test_ws_ticket_authenticates_websocket_but_cannot_access_rest_api(self):
+        from apps.accounts.auth import decode_user_from_ws_ticket
+
+        headers = {
+            "HTTP_AUTHORIZATION": f"Bearer {create_access_token(self.user)}",
+            "HTTP_HOST": "localhost",
+        }
+        resp = self.client.post("/api/v1/auth/ws-ticket", **headers)
+        self.assertEqual(resp.status_code, 200)
+        ticket = resp.json()["ticket"]
+        self.assertTrue(ticket)
+
+        # Valid for WebSocket handshake
+        ws_user = decode_user_from_ws_ticket(ticket)
+        self.assertIsNotNone(ws_user)
+        self.assertEqual(ws_user.id, self.user.id)
+
+        # Rejected if replayed against a normal REST endpoint
+        rest_resp = self.client.get(
+            "/api/v1/profiles/me",
+            HTTP_AUTHORIZATION=f"Bearer {ticket}",
+            HTTP_HOST="localhost",
+        )
+        self.assertEqual(rest_resp.status_code, 401)
+
 
 class BrevoEmailDeliveryTests(TestCase):
     def setUp(self):
@@ -527,3 +625,169 @@ class BrevoEmailDeliveryTests(TestCase):
         self.assertIn(code, html_body)
         self.assertIn("&lt;b&gt;Yusuf&lt;/b&gt;", html_body)
         self.assertNotIn("<b>Yusuf</b>", html_body)
+
+    def test_onboarding_prompts_if_skipped_and_never_reprompts_once_completed(self):
+        from datetime import timedelta
+        from django.utils import timezone
+
+        # 1. User verifies email on a fresh client (no prior cookie) -> verify-email sets auth cookie!
+        fresh_client = Client()
+        user = User.objects.create_user(
+            username="onboard_flow",
+            email="onboard.flow@example.com",
+            password="SanctuaryPass123!",
+            full_name="Onboard Flow",
+            is_email_verified=False,
+            onboarding_completed=False,
+        )
+        code_obj = EmailVerificationCode.objects.create(
+            user=user,
+            code="482910",
+            purpose=EmailVerificationCode.Purpose.SIGNUP_VERIFY,
+            expires_at=timezone.now() + timedelta(minutes=15),
+        )
+        r_verify = fresh_client.post(
+            "/api/v1/auth/verify-email",
+            data=json.dumps({"email": user.email, "code": code_obj.code}),
+            content_type="application/json",
+            HTTP_HOST="localhost",
+        )
+        self.assertEqual(r_verify.status_code, 200)
+        self.assertEqual(r_verify.json()["next_step"], "/onboarding")
+        self.assertIn("barakah_http_token", r_verify.cookies)
+
+        # 2. If user skips onboarding, logging out and logging back in prompts /onboarding again
+        fresh_client.post("/api/v1/auth/logout", HTTP_HOST="localhost")
+        r_login_skipped = fresh_client.post(
+            "/api/v1/auth/login",
+            data=json.dumps({"email": user.email, "password": "SanctuaryPass123!"}),
+            content_type="application/json",
+            HTTP_HOST="localhost",
+        )
+        self.assertEqual(r_login_skipped.status_code, 200)
+        self.assertEqual(r_login_skipped.json()["next_step"], "/onboarding")
+        self.assertFalse(r_login_skipped.json()["user"]["onboarding_completed"])
+
+        # 3. Once user selects >= 3 topics, onboarding_completed persists and future logins go to /feed
+        r_save = fresh_client.put(
+            "/api/v1/auth/onboarding-topics",
+            data=json.dumps({"topic_slugs": ["quran", "prayer", "duas"]}),
+            content_type="application/json",
+            HTTP_HOST="localhost",
+        )
+        self.assertEqual(r_save.status_code, 200)
+        self.assertTrue(r_save.json()["user"]["onboarding_completed"])
+
+        fresh_client.post("/api/v1/auth/logout", HTTP_HOST="localhost")
+        r_login_done = fresh_client.post(
+            "/api/v1/auth/login",
+            data=json.dumps({"email": user.email, "password": "SanctuaryPass123!"}),
+            content_type="application/json",
+            HTTP_HOST="localhost",
+        )
+        self.assertEqual(r_login_done.status_code, 200)
+        self.assertEqual(r_login_done.json()["next_step"], "/feed")
+        self.assertTrue(r_login_done.json()["user"]["onboarding_completed"])
+
+    def test_google_oauth_creates_new_verified_user_and_links_existing_user(self):
+        from unittest.mock import patch
+        from django.test import override_settings
+
+        verifier = "a" * 64
+        with override_settings(
+            GOOGLE_OAUTH_CLIENT_ID="test-google-client.apps.googleusercontent.com",
+            GOOGLE_OAUTH_CLIENT_SECRET="test-google-secret",
+            GOOGLE_OAUTH_ALLOWED_ORIGINS=["http://localhost:3000", "https://barakah-i.vercel.app"],
+        ):
+            # 1. Config endpoint exposes client_id (never secret)
+            cfg = self.client.get("/api/v1/auth/google/config", HTTP_HOST="localhost")
+            self.assertEqual(cfg.status_code, 200)
+            self.assertEqual(
+                cfg.json(),
+                {
+                    "enabled": True,
+                    "client_id": "test-google-client.apps.googleusercontent.com",
+                },
+            )
+
+            # 2. Evil redirect URI is rejected before contacting Google
+            bad_redir = self.client.post(
+                "/api/v1/auth/google",
+                data=json.dumps(
+                    {
+                        "code": "fake-code-1234",
+                        "code_verifier": verifier,
+                        "redirect_uri": "https://evil.example.com/auth/google/callback",
+                    }
+                ),
+                content_type="application/json",
+                HTTP_HOST="localhost",
+            )
+            self.assertEqual(bad_redir.status_code, 400)
+            self.assertEqual(bad_redir.json()["code"], "INVALID_REDIRECT_URI")
+
+            # 3. Brand-new Google user is auto-verified and routed to /onboarding
+            with patch(
+                "apps.accounts.api._exchange_and_verify_google_code",
+                return_value={
+                    "sub": "google-sub-999001",
+                    "email": "aminah.google@example.com",
+                    "email_verified": True,
+                    "name": "Aminah Al-Mansoor",
+                    "picture": "https://lh3.googleusercontent.com/a/valid-photo=s96-c",
+                },
+            ):
+                r_new = self.client.post(
+                    "/api/v1/auth/google",
+                    data=json.dumps(
+                        {
+                            "code": "valid-auth-code",
+                            "code_verifier": verifier,
+                            "redirect_uri": "https://barakah-i.vercel.app/auth/google/callback",
+                        }
+                    ),
+                    content_type="application/json",
+                    HTTP_HOST="localhost",
+                )
+            self.assertEqual(r_new.status_code, 200)
+            d_new = r_new.json()
+            self.assertEqual(d_new["status"], "created")
+            self.assertEqual(d_new["next_step"], "/onboarding")
+            self.assertTrue(d_new["user"]["is_email_verified"])
+            self.assertFalse(d_new["user"]["onboarding_completed"])
+            self.assertIn("barakah_http_token", r_new.cookies)
+
+            # 4. Complete onboarding, then sign in with Google again -> routes straight to /feed
+            created_user = User.objects.get(email="aminah.google@example.com")
+            self.assertEqual(created_user.google_sub, "google-sub-999001")
+            self.assertFalse(created_user.has_usable_password())
+            created_user.onboarding_completed = True
+            created_user.selected_topic_slugs = ["quran", "duas", "seerah"]
+            created_user.save(update_fields=["onboarding_completed", "selected_topic_slugs"])
+
+            with patch(
+                "apps.accounts.api._exchange_and_verify_google_code",
+                return_value={
+                    "sub": "google-sub-999001",
+                    "email": "aminah.google@example.com",
+                    "email_verified": True,
+                    "name": "Aminah Al-Mansoor",
+                },
+            ):
+                r_return = self.client.post(
+                    "/api/v1/auth/google",
+                    data=json.dumps(
+                        {
+                            "code": "valid-auth-code-2",
+                            "code_verifier": verifier,
+                            "redirect_uri": "http://localhost:3000/auth/google/callback",
+                        }
+                    ),
+                    content_type="application/json",
+                    HTTP_HOST="localhost",
+                )
+            self.assertEqual(r_return.status_code, 200)
+            self.assertEqual(r_return.json()["status"], "authenticated")
+            self.assertEqual(r_return.json()["next_step"], "/feed")
+
+

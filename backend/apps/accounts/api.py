@@ -16,11 +16,17 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.files.storage import default_storage
 from django.core.mail import send_mail
 from django.db import IntegrityError, transaction
-from django.db.models import F
+from django.db.models import F, Max, Q
 from django.http import HttpRequest, HttpResponse
 from django.utils import timezone
 from ninja import File, Router, UploadedFile
-from apps.common.cdn import resolve_cdn_poster_url, resolve_cdn_video_url
+from apps.common.cdn import (
+    resolve_cdn_hls_url,
+    resolve_cdn_poster_url,
+    resolve_cdn_thumbnail_url,
+    resolve_cdn_video_url,
+    resolve_clip_media_payload,
+)
 from apps.common.ratelimit import enforce_rate_limit, rate_limit
 from apps.common.validators import (
     MAX_AVATAR_FILE_BYTES,
@@ -39,7 +45,9 @@ from apps.interactions.models import (
     SavedClip,
 )
 from .auth import (
+    WS_TICKET_EXPIRY_SECONDS,
     create_access_token,
+    create_ws_ticket,
     get_jwt_expiry_seconds,
     get_optional_user,
     require_authenticated_user,
@@ -55,6 +63,8 @@ from .models import (
 from .schemas import (
     SignUpInput,
     LoginInput,
+    GoogleAuthInput,
+    GoogleConfigOutput,
     ForgotPasswordInput,
     VerifyEmailCodeInput,
     ResendVerificationInput,
@@ -66,6 +76,7 @@ from .schemas import (
     UpdateProfileInput,
     DeleteAccountInput,
     ProfileMediaCardSchema,
+    ProfileMediaPageSchema,
     UserProfileOutput,
     CreatorMediaItemSchema,
     PublicCreatorProfileOutput,
@@ -293,6 +304,22 @@ def _clean_avatar_url(url: str | None) -> str:
     return clean_avatar_url(url)
 
 
+def _has_completed_onboarding(user: User) -> bool:
+    """
+    Returns True once the user has chosen their onboarding topics (or has
+    `onboarding_completed=True` persisted). Users who clicked 'Skip for now'
+    keep `onboarding_completed=False` and empty topics so they are prompted again.
+    """
+    if user.onboarding_completed:
+        return True
+    slugs = user.selected_topic_slugs if isinstance(user.selected_topic_slugs, list) else []
+    if len(slugs) >= 3:
+        user.onboarding_completed = True
+        user.save(update_fields=["onboarding_completed"])
+        return True
+    return False
+
+
 def _build_auth_payload(user: User) -> AuthUserPayload:
     return AuthUserPayload(
         id=str(user.id),
@@ -308,7 +335,7 @@ def _build_auth_payload(user: User) -> AuthUserPayload:
         is_email_verified=user.is_email_verified,
         is_staff=bool(user.is_staff or user.is_superuser),
         role=user.role,
-        onboarding_completed=user.onboarding_completed,
+        onboarding_completed=_has_completed_onboarding(user),
         selected_topic_slugs=list(user.selected_topic_slugs or []),
         daily_watch_limit=user.daily_watch_limit,
         notifications_enabled=bool(getattr(user, "notifications_enabled", False)),
@@ -462,9 +489,11 @@ def signup(request, response: HttpResponse, payload: SignUpInput):
 
 @auth_router.post("/verify-email")
 @rate_limit("auth_verify_email", limit=12, window_seconds=60)
-def verify_email_code(request, payload: VerifyEmailCodeInput):
+def verify_email_code(request, response: HttpResponse, payload: VerifyEmailCodeInput):
     """
-    Verifies a new user's 6-digit email verification code and marks `is_email_verified = True`.
+    Verifies a new user's 6-digit email verification code, marks `is_email_verified = True`,
+    and ensures a fresh authenticated HttpOnly session cookie is issued so the user can
+    immediately complete topic onboarding without auth errors.
     """
     user = get_optional_user(request)
     if not user and payload.email:
@@ -495,7 +524,11 @@ def verify_email_code(request, payload: VerifyEmailCodeInput):
     user.is_email_verified = True
     user.save(update_fields=["is_email_verified"])
 
-    next_step = "/feed" if user.onboarding_completed else "/onboarding"
+    django_login(request, user)
+    token = create_access_token(user)
+    _set_auth_cookie(response, token)
+
+    next_step = "/feed" if _has_completed_onboarding(user) else "/onboarding"
     return {
         "status": "verified",
         "is_email_verified": True,
@@ -572,13 +605,226 @@ def login(request, response: HttpResponse, payload: LoginInput):
                 purpose=EmailVerificationCode.Purpose.SIGNUP_VERIFY,
             )
         next_step = f"/verify-email?email={user.email}"
-    elif not user.onboarding_completed:
+    elif not _has_completed_onboarding(user):
         next_step = "/onboarding"
     else:
         next_step = "/feed"
 
     return AuthSuccessOutput(
         status="authenticated",
+        next_step=next_step,
+        access_token="",
+        user=_build_auth_payload(user),
+    )
+
+
+def _is_allowed_google_redirect_uri(redirect_uri: str) -> bool:
+    """
+    Strictly validates the OAuth callback `redirect_uri` against configured frontend origins
+    and our exact `/auth/google/callback` route to prevent open-redirect / token-theft attacks.
+    """
+    clean = (redirect_uri or "").strip()
+    if not clean:
+        return False
+    parsed = urlparse(clean)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return False
+    if parsed.path.rstrip("/") != "/auth/google/callback":
+        return False
+    origin = f"{parsed.scheme}://{parsed.netloc}".rstrip("/")
+    allowed = {
+        o.strip().rstrip("/")
+        for o in getattr(settings, "GOOGLE_OAUTH_ALLOWED_ORIGINS", [])
+        if o and o.strip()
+    }
+    for cors_origin in getattr(settings, "CORS_ALLOWED_ORIGINS", []):
+        if cors_origin and str(cors_origin).strip():
+            allowed.add(str(cors_origin).strip().rstrip("/"))
+    if settings.DEBUG:
+        allowed.update({"http://localhost:3000", "http://127.0.0.1:3000"})
+    return origin in allowed
+
+
+def _exchange_and_verify_google_code(
+    *,
+    code: str,
+    code_verifier: str,
+    redirect_uri: str,
+    client_id: str,
+    client_secret: str,
+) -> dict:
+    """
+    Exchanges a single-use Google OAuth authorization code (+ PKCE verifier) server-to-server
+    with Google's token endpoint and cryptographically verifies the returned OIDC ID token.
+    """
+    import requests
+    from google.auth.transport import requests as google_requests
+    from google.oauth2 import id_token as google_id_token
+
+    token_resp = requests.post(
+        "https://oauth2.googleapis.com/token",
+        data={
+            "code": code,
+            "client_id": client_id,
+            "client_secret": client_secret,
+            "redirect_uri": redirect_uri,
+            "grant_type": "authorization_code",
+            "code_verifier": code_verifier,
+        },
+        timeout=15,
+    )
+    if token_resp.status_code != 200:
+        logger.warning(
+            "Google OAuth token exchange failed (status=%s)", token_resp.status_code
+        )
+        raise StructuredAPIError(
+            status_code=401,
+            code="GOOGLE_TOKEN_EXCHANGE_FAILED",
+            message="Could not complete Google sign-in. Please try again.",
+        )
+
+    token_data = token_resp.json()
+    raw_id_token = (token_data.get("id_token") or "").strip()
+    if not raw_id_token:
+        raise StructuredAPIError(
+            status_code=401,
+            code="GOOGLE_ID_TOKEN_MISSING",
+            message="Google did not return a valid identity token. Please try again.",
+        )
+
+    try:
+        claims = google_id_token.verify_oauth2_token(
+            raw_id_token,
+            google_requests.Request(),
+            client_id,
+            clock_skew_in_seconds=30,
+        )
+    except Exception as exc:
+        logger.warning("Google ID token verification failed: %s", exc)
+        raise StructuredAPIError(
+            status_code=401,
+            code="INVALID_GOOGLE_TOKEN",
+            message="Google sign-in verification failed. Please try again.",
+        )
+
+    if claims.get("iss") not in ("accounts.google.com", "https://accounts.google.com"):
+        raise StructuredAPIError(
+            status_code=401,
+            code="INVALID_GOOGLE_ISSUER",
+            message="Invalid Google token issuer.",
+        )
+    return dict(claims)
+
+
+@auth_router.get("/google/config", response=GoogleConfigOutput)
+def get_google_oauth_config(request):
+    """Returns the public Google OAuth Client ID (never the secret) so the frontend stays synced."""
+    client_id = getattr(settings, "GOOGLE_OAUTH_CLIENT_ID", "").strip()
+    client_secret = getattr(settings, "GOOGLE_OAUTH_CLIENT_SECRET", "").strip()
+    enabled = bool(client_id and client_secret)
+    return GoogleConfigOutput(
+        enabled=enabled,
+        client_id=client_id if enabled else "",
+    )
+
+
+@auth_router.post("/google", response=AuthSuccessOutput)
+@rate_limit("auth_google", limit=15, window_seconds=60)
+def google_oauth_login(request, response: HttpResponse, payload: GoogleAuthInput):
+    """
+    Completes Google OAuth 2.0 Authorization Code + PKCE sign-in/sign-up.
+    Links existing accounts by verified Google `sub` or email, or creates a new verified
+    Barakah account and issues the standard HttpOnly session cookie.
+    """
+    client_id = getattr(settings, "GOOGLE_OAUTH_CLIENT_ID", "").strip()
+    client_secret = getattr(settings, "GOOGLE_OAUTH_CLIENT_SECRET", "").strip()
+    if not client_id or not client_secret:
+        raise StructuredAPIError(
+            status_code=503,
+            code="GOOGLE_AUTH_NOT_CONFIGURED",
+            message="Continue with Google is not configured on this server yet. Please use email sign-in or add GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET.",
+        )
+
+    clean_redirect = payload.redirect_uri.strip()
+    if not _is_allowed_google_redirect_uri(clean_redirect):
+        raise StructuredAPIError(
+            status_code=400,
+            code="INVALID_REDIRECT_URI",
+            message="Invalid Google sign-in callback URL.",
+        )
+
+    claims = _exchange_and_verify_google_code(
+        code=payload.code.strip(),
+        code_verifier=payload.code_verifier.strip(),
+        redirect_uri=clean_redirect,
+        client_id=client_id,
+        client_secret=client_secret,
+    )
+
+    google_sub = str(claims.get("sub") or "").strip()
+    normalized_email = str(claims.get("email") or "").lower().strip()
+    email_verified = bool(claims.get("email_verified"))
+    google_name = str(claims.get("name") or "").strip()
+    google_picture = clean_avatar_url(str(claims.get("picture") or "").strip())
+
+    if not google_sub or not normalized_email or not email_verified:
+        raise StructuredAPIError(
+            status_code=400,
+            code="GOOGLE_EMAIL_UNVERIFIED",
+            message="Your Google account must have a verified email address to sign in to Barakah.",
+        )
+
+    user = User.objects.filter(google_sub=google_sub).first()
+    if not user:
+        user = User.objects.filter(email__iexact=normalized_email).first()
+
+    created = False
+    if user:
+        if not user.is_active:
+            raise StructuredAPIError(
+                status_code=403,
+                code="ACCOUNT_DISABLED",
+                message="This account is currently disabled. Please contact support.",
+            )
+        update_fields: list[str] = []
+        if not user.google_sub:
+            user.google_sub = google_sub
+            update_fields.append("google_sub")
+        if not user.is_email_verified:
+            user.is_email_verified = True
+            update_fields.append("is_email_verified")
+        if not (user.avatar_url or "").strip() and google_picture:
+            user.avatar_url = google_picture
+            update_fields.append("avatar_url")
+        if update_fields:
+            user.save(update_fields=update_fields)
+    else:
+        display_name = google_name or normalized_email.split("@")[0].replace(".", " ").title()
+        if len(display_name) < 2:
+            display_name = "Barakah Member"
+        username = _generate_unique_username(normalized_email, display_name)
+        user = User(
+            username=username,
+            email=normalized_email,
+            full_name=display_name[:150],
+            country_code=(payload.country or "").strip()[:10] or "NG",
+            google_sub=google_sub,
+            is_email_verified=True,
+            onboarding_completed=False,
+            avatar_url=google_picture,
+            bio="Seeking beneficial Islamic reminders and daily tranquility.",
+        )
+        user.set_unusable_password()
+        user.save()
+        created = True
+
+    django_login(request, user, backend="django.contrib.auth.backends.ModelBackend")
+    token = create_access_token(user)
+    _set_auth_cookie(response, token)
+
+    next_step = "/feed" if _has_completed_onboarding(user) else "/onboarding"
+    return AuthSuccessOutput(
+        status="created" if created else "authenticated",
         next_step=next_step,
         access_token="",
         user=_build_auth_payload(user),
@@ -597,6 +843,21 @@ def get_active_session(request):
     return {
         "authenticated": True,
         "user": _build_auth_payload(user),
+    }
+
+
+@auth_router.post("/ws-ticket")
+@rate_limit("auth_ws_ticket", limit=60, window_seconds=60)
+def issue_websocket_ticket(request):
+    """
+    Issues a short-lived (60s) WebSocket-only handshake ticket for authenticated,
+    verified users so cross-site WSS connections (e.g. Vercel -> Railway) work
+    even when browsers block third-party cookies on WebSocket upgrades.
+    """
+    user = require_authenticated_user(request)
+    return {
+        "ticket": create_ws_ticket(user),
+        "expires_in": WS_TICKET_EXPIRY_SECONDS,
     }
 
 
@@ -776,61 +1037,78 @@ def _format_compact_views(views: int) -> str:
     return str(views)
 
 
-def _serialize_user_profile(user: User) -> UserProfileOutput:
-    from apps.feed.api import get_or_create_fajr_watch_session
+PROFILE_MEDIA_PAGE_SIZE = 5
 
-    watch_session = get_or_create_fajr_watch_session(user)
-    watched_today = int(watch_session.watched_count)
-    remaining_today = max(0, watch_session.effective_limit - watched_today)
+SUBMISSION_STATUSES = [
+    Clip.VerificationStatus.PROCESSING,
+    Clip.VerificationStatus.PENDING,
+    Clip.VerificationStatus.NEEDS_REVIEW,
+    Clip.VerificationStatus.AUTO_REJECTED,
+    Clip.VerificationStatus.DRAFT,
+    Clip.VerificationStatus.REJECTED,
+    Clip.VerificationStatus.HIDDEN_PENDING_REVIEW,
+    Clip.VerificationStatus.REMOVED,
+]
 
-    # 1. User's approved lectures / clips (strictly authored by this user; zero fake fallback items)
-    authored_approved = list(
-        Clip.objects.filter(
+
+def _serialize_my_profile_tab_page(
+    user: User,
+    tab: str,
+    *,
+    offset: int = 0,
+    limit: int = PROFILE_MEDIA_PAGE_SIZE,
+    request: HttpRequest | None = None,
+) -> ProfileMediaPageSchema:
+    clean_tab: Literal["lectures", "saved", "submissions"] = (
+        tab if tab in ("lectures", "saved", "submissions") else "lectures"
+    )
+    safe_offset = max(0, int(offset))
+    safe_limit = max(1, min(int(limit), 50))
+
+    if clean_tab == "lectures":
+        qs = Clip.objects.filter(
             creator=user,
             verification_status=Clip.VerificationStatus.APPROVED,
-        ).order_by("-created_at")[:24]
-    )
-
-    lectures_cards = [
-        ProfileMediaCardSchema(
-            id=str(c.id),
-            tab="lectures",
-            title=c.title or c.caption[:60],
-            image_url=c.resolved_poster_url,
-            video_url=resolve_cdn_video_url(c.resolved_video_url),
-            alt=f"{c.title} preview",
-            top_badge_label="Verified",
-            top_badge_variant="verified",
-            duration_or_queue_label=_format_duration_mmss(c.duration_seconds),
-            is_pending_card=False,
-            views_or_submitted_label=_format_compact_views(c.views_count),
-            topic_or_status_tag=(c.category_label or c.filter_key or "Tadabbur").split("•")[0].strip(),
-            is_draft_tag=False,
-        )
-        for c in authored_approved
-    ]
-
-    # 2. User's live Saved clips from SavedClip table (strictly what the user actually bookmarked)
-    saved_records = list(
-        SavedClip.objects.filter(user=user)
-        .select_related("clip")
-        .order_by("-created_at")[:50]
-    )
-    seen_saved_ids: set[str] = set()
-    saved_cards: list[ProfileMediaCardSchema] = []
-    for sc in saved_records:
-        cid = str(sc.clip_id)
-        if cid in seen_saved_ids:
-            continue
-        seen_saved_ids.add(cid)
-        c = sc.clip
-        saved_cards.append(
+        ).order_by("-created_at")
+        total_count = qs.count()
+        batch = list(qs[safe_offset : safe_offset + safe_limit])
+        cards = [
             ProfileMediaCardSchema(
-                id=cid,
+                id=str(c.id),
+                tab="lectures",
+                title=c.title or c.caption[:60],
+                image_url=resolve_cdn_thumbnail_url(c.resolved_thumbnail_url, c.resolved_poster_url),
+                video_url=resolve_cdn_video_url(c.resolved_video_url, request=request),
+                alt=f"{c.title} preview",
+                top_badge_label="Verified",
+                top_badge_variant="verified",
+                duration_or_queue_label=_format_duration_mmss(c.duration_seconds),
+                is_pending_card=False,
+                views_or_submitted_label=_format_compact_views(c.views_count),
+                topic_or_status_tag=(c.category_label or c.filter_key or "Tadabbur").split("•")[0].strip(),
+                is_draft_tag=False,
+            )
+            for c in batch
+        ]
+    elif clean_tab == "saved":
+        # SQL-level distinct saved clip pagination (scales cleanly to 100k+ saved clips)
+        saved_base = SavedClip.objects.filter(user=user)
+        total_count = saved_base.values("clip_id").distinct().count()
+        page_rows = list(
+            saved_base.values("clip_id")
+            .annotate(latest_saved=Max("created_at"))
+            .order_by("-latest_saved")[safe_offset : safe_offset + safe_limit]
+        )
+        page_ids = [r["clip_id"] for r in page_rows]
+        clips_by_id = {c.id: c for c in Clip.objects.filter(id__in=page_ids)}
+        batch = [clips_by_id[cid] for cid in page_ids if cid in clips_by_id]
+        cards = [
+            ProfileMediaCardSchema(
+                id=str(c.id),
                 tab="saved",
                 title=c.title or c.caption[:60],
-                image_url=c.resolved_poster_url,
-                video_url=resolve_cdn_video_url(c.resolved_video_url),
+                image_url=resolve_cdn_thumbnail_url(c.resolved_thumbnail_url, c.resolved_poster_url),
+                video_url=resolve_cdn_video_url(c.resolved_video_url, request=request),
                 alt=f"{c.title} saved preview",
                 top_badge_label="Verified",
                 top_badge_variant="verified",
@@ -840,78 +1118,100 @@ def _serialize_user_profile(user: User) -> UserProfileOutput:
                 topic_or_status_tag=(c.category_label or c.filter_key or "Saved").split("•")[0].strip(),
                 is_draft_tag=False,
             )
-        )
-
-    # 3. User's real Submissions (all non-approved verification statuses for Profile -> My Submissions)
-    pending_clips = list(
-        Clip.objects.filter(
+            for c in batch
+        ]
+    else:
+        qs = Clip.objects.filter(
             creator=user,
-            verification_status__in=[
-                Clip.VerificationStatus.PROCESSING,
-                Clip.VerificationStatus.PENDING,
-                Clip.VerificationStatus.NEEDS_REVIEW,
-                Clip.VerificationStatus.AUTO_REJECTED,
-                Clip.VerificationStatus.DRAFT,
-                Clip.VerificationStatus.REJECTED,
-                Clip.VerificationStatus.HIDDEN_PENDING_REVIEW,
-                Clip.VerificationStatus.REMOVED,
-            ],
-        ).order_by("-created_at")[:30]
-    )
-    status_chip_map = {
-        Clip.VerificationStatus.PROCESSING: "Checking",
-        Clip.VerificationStatus.PENDING: "Under review",
-        Clip.VerificationStatus.NEEDS_REVIEW: "Under review",
-        Clip.VerificationStatus.AUTO_REJECTED: "Possible problem",
-        Clip.VerificationStatus.REJECTED: "Not approved",
-        Clip.VerificationStatus.HIDDEN_PENDING_REVIEW: "Under review",
-        Clip.VerificationStatus.REMOVED: "Removed",
-        Clip.VerificationStatus.DRAFT: "Needs attention",
-    }
-    submission_cards: list[ProfileMediaCardSchema] = [
-        ProfileMediaCardSchema(
-            id=str(pc.id),
-            tab="submissions",
-            title=pc.title or pc.caption[:60],
-            image_url=pc.resolved_poster_url,
-            video_url=resolve_cdn_video_url(pc.resolved_video_url),
-            alt=pc.title,
-            top_badge_label=status_chip_map.get(
-                pc.verification_status, pc.verification_status.title()
-            ),
-            top_badge_variant="admonition",
-            duration_or_queue_label=status_chip_map.get(
-                pc.verification_status, pc.verification_status.title()
-            ),
-            is_pending_card=True,
-            views_or_submitted_label=(
-                "Checking your upload…"
-                if pc.verification_status == Clip.VerificationStatus.PROCESSING
-                else (
-                    "Team checking (not final)"
-                    if pc.verification_status == Clip.VerificationStatus.AUTO_REJECTED
+            verification_status__in=SUBMISSION_STATUSES,
+        ).order_by("-created_at")
+        total_count = qs.count()
+        batch = list(qs[safe_offset : safe_offset + safe_limit])
+        status_chip_map = {
+            Clip.VerificationStatus.PROCESSING: "Checking",
+            Clip.VerificationStatus.PENDING: "Under review",
+            Clip.VerificationStatus.NEEDS_REVIEW: "Under review",
+            Clip.VerificationStatus.AUTO_REJECTED: "Possible problem",
+            Clip.VerificationStatus.REJECTED: "Not approved",
+            Clip.VerificationStatus.HIDDEN_PENDING_REVIEW: "Under review",
+            Clip.VerificationStatus.REMOVED: "Removed",
+            Clip.VerificationStatus.DRAFT: "Needs attention",
+        }
+        cards = [
+            ProfileMediaCardSchema(
+                id=str(pc.id),
+                tab="submissions",
+                title=pc.title or pc.caption[:60],
+                image_url=resolve_cdn_thumbnail_url(pc.resolved_thumbnail_url, pc.resolved_poster_url),
+                video_url=resolve_cdn_video_url(pc.resolved_video_url, request=request),
+                alt=pc.title,
+                top_badge_label=status_chip_map.get(
+                    pc.verification_status, pc.verification_status.title()
+                ),
+                top_badge_variant="admonition",
+                duration_or_queue_label=status_chip_map.get(
+                    pc.verification_status, pc.verification_status.title()
+                ),
+                is_pending_card=True,
+                views_or_submitted_label=(
+                    "Checking your upload…"
+                    if pc.verification_status == Clip.VerificationStatus.PROCESSING
                     else (
-                        "Tap to see reason & fix"
-                        if pc.verification_status in (Clip.VerificationStatus.REJECTED, Clip.VerificationStatus.REMOVED)
-                        else "Under review"
+                        "Team checking (not final)"
+                        if pc.verification_status == Clip.VerificationStatus.AUTO_REJECTED
+                        else (
+                            "Tap to see reason & fix"
+                            if pc.verification_status in (Clip.VerificationStatus.REJECTED, Clip.VerificationStatus.REMOVED)
+                            else "Under review"
+                        )
                     )
-                )
-            ),
-            topic_or_status_tag=status_chip_map.get(
-                pc.verification_status, pc.verification_status.title()
-            ),
-            is_draft_tag=True,
-            verification_status=pc.verification_status,
-            rejection_code=pc.rejection_code or "",
-            rejection_final=bool(pc.rejection_final),
-        )
-        for pc in pending_clips
-    ]
+                ),
+                topic_or_status_tag=status_chip_map.get(
+                    pc.verification_status, pc.verification_status.title()
+                ),
+                is_draft_tag=True,
+                verification_status=pc.verification_status,
+                rejection_code=pc.rejection_code or "",
+                rejection_final=bool(pc.rejection_final),
+            )
+            for pc in batch
+        ]
+
+    next_offset = safe_offset + len(cards)
+    has_more = next_offset < total_count
+    return ProfileMediaPageSchema(
+        tab=clean_tab,
+        items=cards,
+        offset=safe_offset,
+        limit=safe_limit,
+        total_count=total_count,
+        has_more=has_more,
+        next_offset=next_offset if has_more else None,
+    )
+
+
+def _serialize_user_profile(
+    user: User,
+    request: HttpRequest | None = None,
+) -> UserProfileOutput:
+    from apps.feed.api import get_or_create_fajr_watch_session
+
+    watch_session = get_or_create_fajr_watch_session(user)
+    watched_today = int(watch_session.watched_count)
+    remaining_today = max(0, watch_session.effective_limit - watched_today)
+
+    lectures_page = _serialize_my_profile_tab_page(
+        user, "lectures", offset=0, limit=PROFILE_MEDIA_PAGE_SIZE, request=request
+    )
+    saved_page = _serialize_my_profile_tab_page(
+        user, "saved", offset=0, limit=PROFILE_MEDIA_PAGE_SIZE, request=request
+    )
+    submissions_page = _serialize_my_profile_tab_page(
+        user, "submissions", offset=0, limit=PROFILE_MEDIA_PAGE_SIZE, request=request
+    )
 
     live_followers_count = CreatorFollow.objects.filter(creator=user).count()
     live_following_count = CreatorFollow.objects.filter(follower=user).count()
-    effective_following = live_following_count
-    effective_uploads = len(lectures_cards)
 
     return UserProfileOutput(
         id=str(user.id),
@@ -936,28 +1236,46 @@ def _serialize_user_profile(user: User) -> UserProfileOutput:
         watched_today=watched_today,
         remaining_today=remaining_today,
         followers_count=live_followers_count,
-        following_count=effective_following,
-        uploads_count=effective_uploads,
-        saved_count=len(saved_cards),
-        submissions_count=len(submission_cards),
-        lectures=lectures_cards,
-        saved_items=saved_cards,
-        submissions=submission_cards,
+        following_count=live_following_count,
+        uploads_count=lectures_page.total_count,
+        saved_count=saved_page.total_count,
+        submissions_count=submissions_page.total_count,
+        lectures=lectures_page.items,
+        saved_items=saved_page.items,
+        submissions=submissions_page.items,
+        lectures_has_more=lectures_page.has_more,
+        saved_has_more=saved_page.has_more,
+        submissions_has_more=submissions_page.has_more,
     )
 
 
 @profiles_router.get("/me", response=UserProfileOutput)
 @rate_limit("profile_me_read", limit=60, window_seconds=60)
-def get_my_profile(request):
-    """Protected Endpoint: Returns the current authenticated user's profile, stats, and media tabs."""
+def get_my_profile(request: HttpRequest):
+    """Protected Endpoint: Returns the current authenticated user's profile, stats, and initial 5 items per tab."""
     user = require_authenticated_user(request)
-    return _serialize_user_profile(user)
+    return _serialize_user_profile(user, request=request)
+
+
+@profiles_router.get("/me/items", response=ProfileMediaPageSchema)
+@rate_limit("profile_me_items_read", limit=120, window_seconds=60)
+def get_my_profile_items(
+    request: HttpRequest,
+    tab: str = "lectures",
+    offset: int = 0,
+    limit: int = PROFILE_MEDIA_PAGE_SIZE,
+):
+    """Protected Paginated Endpoint: Fetches 5 items at a time for `/profile` infinite scroll."""
+    user = require_authenticated_user(request)
+    return _serialize_my_profile_tab_page(
+        user, tab, offset=offset, limit=limit, request=request
+    )
 
 
 @profiles_router.patch("/me/watch-limit", response=UserProfileOutput)
 @rate_limit("profile_watch_limit", limit=20, window_seconds=60)
 def update_watch_limit(request, payload: UpdateWatchLimitInput):
-    """Protected Endpoint: Updates the logged-in user's Daily Mindful Watch Limit (20, 30, or 50 clips/day) and returns the updated profile."""
+    """Protected Endpoint: Updates the logged-in user's Daily Mindful Watch Limit (30, 50, or 75 clips/day) and returns the updated profile."""
     user = require_authenticated_user(request)
     user.daily_watch_limit = payload.daily_watch_limit
     user.save(update_fields=["daily_watch_limit"])
@@ -1319,12 +1637,19 @@ def _extract_speaker_citation(clip: Clip, uploader_name: str) -> str:
 
 
 @profiles_router.get("/creators/{username}", response=PublicCreatorProfileOutput)
-@rate_limit("creator_profile_read", limit=90, window_seconds=60)
-def get_public_creator_profile(request: HttpRequest, username: str):
+@rate_limit("creator_profile_read", limit=120, window_seconds=60)
+def get_public_creator_profile(
+    request: HttpRequest,
+    username: str,
+    tab: str = "all",
+    topic: str = "",
+    offset: int = 0,
+    limit: int = PROFILE_MEDIA_PAGE_SIZE,
+):
     """
     Returns a real onboarded user's public Creator Profile (`/creator/{username}`),
-    backed 100% by their `User` record, live `CreatorFollow` stats (`Uploads`, `Followers`, `Following`),
-    and real approved `Clip` uploads (`Lectures`, `Reels`, `Posts`). Zero fabricated scholar profiles.
+    backed 100% by their `User` record, live `CreatorFollow` stats, and paginated
+    approved `Clip` uploads (default 5 per request for instant loading + infinite scroll).
     """
     clean_username = username.strip().lstrip("@").lower()
     creator = User.objects.filter(username__iexact=clean_username).first()
@@ -1350,38 +1675,76 @@ def get_public_creator_profile(request: HttpRequest, username: str):
     live_followers = CreatorFollow.objects.filter(creator=creator).count()
     live_following = CreatorFollow.objects.filter(follower=creator).count()
 
-    approved_clips = list(
-        Clip.objects.filter(
-            creator=creator,
-            verification_status=Clip.VerificationStatus.APPROVED,
-        ).order_by("-created_at")
-    )
+    base_qs = Clip.objects.filter(
+        creator=creator,
+        verification_status=Clip.VerificationStatus.APPROVED,
+    ).order_by("-created_at")
 
+    # Compute exact counts and available topic chips via a single lightweight column query
     lectures_count = 0
     reels_count = 0
     posts_count = 0
     topics_seen: list[str] = []
-    media_items: list[CreatorMediaItemSchema] = []
-
-    for clip in approved_clips:
-        if clip.format == Clip.FormatChoices.LECTURE_URL:
-            fmt_tab: Literal["lectures", "reels", "posts"] = "lectures"
+    meta_rows = list(base_qs.values_list("format", "category_label", "filter_key"))
+    for fmt, cat_label, fkey in meta_rows:
+        if fmt == Clip.FormatChoices.LECTURE_URL:
             lectures_count += 1
-        elif clip.format == Clip.FormatChoices.POST:
-            fmt_tab = "posts"
+        elif fmt == Clip.FormatChoices.POST:
             posts_count += 1
         else:
-            fmt_tab = "reels"
             reels_count += 1
+        topic_tag = (cat_label or fkey or "Reflection").split("•")[0].strip()
+        if topic_tag and topic_tag not in topics_seen:
+            topics_seen.append(topic_tag)
+
+    uploads_count = len(meta_rows)
+
+    # Apply requested format tab and topic filters before slicing 5 items
+    clean_tab = (tab or "all").strip().lower()
+    clean_topic = (topic or "").strip()
+    filtered_qs = base_qs
+    if clean_tab == "lectures":
+        filtered_qs = filtered_qs.filter(format=Clip.FormatChoices.LECTURE_URL)
+    elif clean_tab == "reels":
+        filtered_qs = filtered_qs.exclude(
+            format__in=[Clip.FormatChoices.LECTURE_URL, Clip.FormatChoices.POST]
+        )
+    elif clean_tab == "posts":
+        filtered_qs = filtered_qs.filter(format=Clip.FormatChoices.POST)
+
+    safe_offset = max(0, int(offset))
+    safe_limit = max(1, min(int(limit), 50))
+
+    if clean_topic and clean_topic.lower() not in ("all", "all topics"):
+        matching_clips = [
+            c
+            for c in filtered_qs
+            if (c.category_label or c.filter_key or "Reflection")
+            .split("•")[0]
+            .strip()
+            .lower()
+            == clean_topic.lower()
+        ]
+        total_filtered_count = len(matching_clips)
+        page_clips = matching_clips[safe_offset : safe_offset + safe_limit]
+    else:
+        total_filtered_count = filtered_qs.count()
+        page_clips = list(filtered_qs[safe_offset : safe_offset + safe_limit])
+
+    media_items: list[CreatorMediaItemSchema] = []
+    for clip in page_clips:
+        if clip.format == Clip.FormatChoices.LECTURE_URL:
+            fmt_tab: Literal["lectures", "reels", "posts"] = "lectures"
+        elif clip.format == Clip.FormatChoices.POST:
+            fmt_tab = "posts"
+        else:
+            fmt_tab = "reels"
 
         topic_tag = (
             (clip.category_label or clip.filter_key or "Reflection")
             .split("•")[0]
             .strip()
         )
-        if topic_tag and topic_tag not in topics_seen:
-            topics_seen.append(topic_tag)
-
         media_items.append(
             CreatorMediaItemSchema(
                 id=str(clip.id),
@@ -1395,11 +1758,14 @@ def get_public_creator_profile(request: HttpRequest, username: str):
                 views=_format_compact_views(clip.views_count),
                 views_count=clip.views_count,
                 likes_count=clip.likes_count,
-                image_url=resolve_cdn_poster_url(clip.resolved_poster_url),
+                image_url=resolve_cdn_thumbnail_url(clip.resolved_thumbnail_url, clip.resolved_poster_url),
                 video_url=resolve_cdn_video_url(clip.resolved_video_url, request=request),
                 created_at_iso=clip.created_at.isoformat(),
             )
         )
+
+    next_offset = safe_offset + len(media_items)
+    has_more = next_offset < total_filtered_count
 
     raw_badge = (creator.badge_title or "").strip()
     if not raw_badge or "scholar" in raw_badge.lower():
@@ -1420,7 +1786,7 @@ def get_public_creator_profile(request: HttpRequest, username: str):
         institution=(creator.institution or "").strip(),
         avatar=_clean_avatar_url(creator.avatar_url),
         bio=(creator.bio or "").strip(),
-        uploads_count=len(approved_clips),
+        uploads_count=uploads_count,
         followers=_format_compact_views(live_followers),
         followers_count=live_followers,
         following=_format_compact_views(live_following),
@@ -1432,7 +1798,58 @@ def get_public_creator_profile(request: HttpRequest, username: str):
         is_following=is_following,
         alerts_on=alerts_on,
         items=media_items,
+        total_filtered_count=total_filtered_count,
+        has_more=has_more,
+        next_offset=next_offset if has_more else None,
     )
+
+
+@profiles_router.get("/creators/{username}/og-avatar.jpg")
+@rate_limit("creator_og_avatar", limit=180, window_seconds=60)
+def get_creator_og_avatar(request: HttpRequest, username: str):
+    """
+    Returns a clean 360x360 square JPEG version of the creator's profile avatar
+    for Open Graph / social profile link cards (converting WebP/PNG/relative media cleanly).
+    """
+    import urllib.request
+    from django.core.files.storage import default_storage
+    from apps.moderation.media import convert_image_bytes_to_jpeg
+
+    clean_username = username.strip().lstrip("@").lower()
+    creator = User.objects.filter(username__iexact=clean_username, is_active=True).first()
+    if not creator:
+        return HttpResponse(status=404)
+
+    raw_avatar = _clean_avatar_url(creator.avatar_url)
+    if not raw_avatar:
+        return HttpResponse(status=404)
+
+    raw_bytes: bytes | None = None
+    try:
+        if raw_avatar.startswith("http://") or raw_avatar.startswith("https://"):
+            req = urllib.request.Request(
+                raw_avatar, headers={"User-Agent": "BarakahPreviewBot/1.0"}
+            )
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                raw_bytes = resp.read(5_000_000)
+        elif raw_avatar.startswith("/media/"):
+            rel_key = raw_avatar[len("/media/") :].lstrip("/")
+            if rel_key and default_storage.exists(rel_key):
+                with default_storage.open(rel_key, "rb") as fh:
+                    raw_bytes = fh.read(5_000_000)
+    except Exception:
+        raw_bytes = None
+
+    if not raw_bytes:
+        return HttpResponse(status=404)
+
+    jpeg_bytes = convert_image_bytes_to_jpeg(raw_bytes, square_size=360, quality=88)
+    if not jpeg_bytes:
+        return HttpResponse(status=404)
+
+    resp = HttpResponse(jpeg_bytes, content_type="image/jpeg")
+    resp["Cache-Control"] = "public, max-age=3600, s-maxage=86400"
+    return resp
 
 
 @profiles_router.get(
@@ -1463,7 +1880,7 @@ def get_creator_watch_queue(
     clean_focus = focus_clip_id.strip()
     clean_tab = tab.strip().lower() or "all"
     clean_topic = topic.strip()
-    max_cap = getattr(settings, "BARAKAH_MAX_CLIP_DURATION_SECONDS", 120)
+    max_cap = getattr(settings, "BARAKAH_MAX_CLIP_DURATION_SECONDS", 180)
 
     current_user = get_optional_user(request)
     liked_clip_ids: set[str] = set()
@@ -1499,7 +1916,8 @@ def get_creator_watch_queue(
             creator=creator,
             verification_status=Clip.VerificationStatus.APPROVED,
         )
-        .exclude(video_url="")
+        .filter(~Q(video_url="") | ~Q(poster_url=""))
+        .prefetch_related("media_assets")
         .order_by("-created_at")
     )
     if clean_tab == "lectures":
@@ -1529,7 +1947,8 @@ def get_creator_watch_queue(
                 creator=creator,
                 verification_status=Clip.VerificationStatus.APPROVED,
             )
-            .exclude(video_url="")
+            .filter(~Q(video_url="") | ~Q(poster_url=""))
+            .prefetch_related("media_assets")
             .first()
         )
         if focused_clip:
@@ -1544,7 +1963,10 @@ def get_creator_watch_queue(
         if cid in seen_ids:
             continue
         resolved_video = resolve_cdn_video_url(clip.resolved_video_url, request=request)
-        if not resolved_video:
+        media_type, media_urls = resolve_clip_media_payload(clip)
+        if media_type == "VIDEO" and not resolved_video:
+            continue
+        if media_type == "IMAGE" and not media_urls:
             continue
         seen_ids.add(cid)
 
@@ -1559,7 +1981,11 @@ def get_creator_watch_queue(
                 title=clip.title or clip.caption[:60],
                 video_src=resolved_video,
                 cdn_video_src=resolved_video,
+                hls_url=resolve_cdn_hls_url(clip.resolved_hls_url, request=request),
                 poster_url=resolve_cdn_poster_url(clip.resolved_poster_url),
+                media_type=media_type,
+                media_urls=media_urls,
+                aspect_ratio=(clip.aspect_ratio or "9:16"),
                 scholar=creator_display,
                 scholar_slug=creator.username,
                 speaker_citation=_extract_speaker_citation(clip, creator_display),

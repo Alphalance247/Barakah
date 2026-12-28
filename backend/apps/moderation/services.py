@@ -130,12 +130,18 @@ def set_step(clip: Clip, step: StepKey) -> None:
 
 def _upload_quarantined_media_to_public(
     clip: Clip,
-) -> tuple[list[tuple[UploadedMedia, int, str]], list[str]]:
+) -> tuple[list[tuple[UploadedMedia, int, str]], list[str], str, str, bytes]:
     """
     Copies all quarantined attachments for `clip` into public storage OUTSIDE any DB transaction
     so network I/O (S3 upload) never holds a SQLite/Postgres transaction lock.
-    Returns `(published_entries, quarantine_keys_to_delete)`.
+    Also generates an HD JPEG poster frame AND a lightweight 480px WebP grid thumbnail (~20 KB).
+    Returns `(published_entries, quarantine_keys_to_delete, auto_poster_key, auto_thumb_key, video_bytes_for_hls)`.
     """
+    from apps.moderation.media import (
+        extract_video_poster_bytes,
+        make_webp_thumbnail_bytes,
+    )
+
     now = timezone.now()
     attachments = list(
         ClipUploadAttachment.objects.filter(clip=clip)
@@ -145,19 +151,30 @@ def _upload_quarantined_media_to_public(
 
     published_entries: list[tuple[UploadedMedia, int, str]] = []
     quarantine_keys_to_delete: list[str] = []
+    has_explicit_image = any(
+        att.media.media_type == UploadedMedia.MediaType.IMAGE for att in attachments
+    )
+    auto_poster_key = ""
+    auto_thumb_key = ""
+    video_bytes_for_hls = b""
 
     for idx, att in enumerate(attachments):
         media = att.media
         if media.status == UploadedMedia.Status.PUBLISHED and media.public_key:
             pub_key = media.public_key
         else:
-            ext = Path(media.storage_key).suffix or (
-                ".mp4" if media.media_type == UploadedMedia.MediaType.VIDEO else ".jpg"
+            # Normalized videos are always MP4 (H.264/AAC faststart)
+            ext = (
+                ".mp4"
+                if media.media_type == UploadedMedia.MediaType.VIDEO
+                else (Path(media.storage_key).suffix or ".jpg")
             )
             folder = "videos" if media.media_type == UploadedMedia.MediaType.VIDEO else "posters"
             target_path = f"{folder}/{now.year}/{now.month:02d}/{uuid.uuid4().hex}{ext}"
 
             raw_bytes = read_quarantine_bytes(media.storage_key)
+            if media.media_type == UploadedMedia.MediaType.VIDEO and not video_bytes_for_hls:
+                video_bytes_for_hls = raw_bytes
             pub_key = ""
             last_exc: Exception | None = None
             for attempt in range(3):
@@ -181,14 +198,76 @@ def _upload_quarantined_media_to_public(
                 raise last_exc
             quarantine_keys_to_delete.append(media.storage_key)
 
+            # Generate lightweight 480px WebP thumbnail for photo posts
+            if (
+                media.media_type == UploadedMedia.MediaType.IMAGE
+                and not auto_thumb_key
+                and not (clip.thumbnail_url or "").strip()
+            ):
+                try:
+                    thumb_bytes = make_webp_thumbnail_bytes(raw_bytes)
+                    if thumb_bytes:
+                        thumb_target = (
+                            f"thumbs/{now.year}/{now.month:02d}/{uuid.uuid4().hex}.webp"
+                        )
+                        auto_thumb_key = default_storage.save(
+                            thumb_target, ContentFile(thumb_bytes)
+                        )
+                except Exception:
+                    logger.warning("WebP thumbnail creation failed for image clip %s", clip.id)
+
+            # Auto-extract and publish a crisp HD JPEG poster + 480px WebP grid thumbnail for video uploads
+            if (
+                media.media_type == UploadedMedia.MediaType.VIDEO
+                and not has_explicit_image
+                and not auto_poster_key
+                and not (clip.poster_url or "").strip()
+            ):
+                try:
+                    poster_bytes = extract_video_poster_bytes(
+                        raw_bytes,
+                        suffix=ext,
+                        duration_ms=media.duration_ms,
+                    )
+                    if poster_bytes:
+                        poster_target = (
+                            f"posters/{now.year}/{now.month:02d}/{uuid.uuid4().hex}.jpg"
+                        )
+                        auto_poster_key = default_storage.save(
+                            poster_target, ContentFile(poster_bytes)
+                        )
+                        thumb_bytes = make_webp_thumbnail_bytes(poster_bytes)
+                        if thumb_bytes and not auto_thumb_key:
+                            thumb_target = (
+                                f"thumbs/{now.year}/{now.month:02d}/{uuid.uuid4().hex}.webp"
+                            )
+                            auto_thumb_key = default_storage.save(
+                                thumb_target, ContentFile(thumb_bytes)
+                            )
+                except Exception:
+                    logger.warning(
+                        "Auto poster extraction/upload failed for clip %s; continuing without poster",
+                        clip.id,
+                        exc_info=True,
+                    )
+
         published_entries.append((media, idx, pub_key))
 
-    return published_entries, quarantine_keys_to_delete
+    return (
+        published_entries,
+        quarantine_keys_to_delete,
+        auto_poster_key,
+        auto_thumb_key,
+        video_bytes_for_hls,
+    )
 
 
 def _record_published_media_in_db(
     clip: Clip,
     published_entries: list[tuple[UploadedMedia, int, str]],
+    *,
+    auto_poster_key: str = "",
+    auto_thumb_key: str = "",
 ) -> None:
     """Fast, pure-DB persistence of already-uploaded public keys inside `publish()` transaction."""
     first_video_key = ""
@@ -221,6 +300,9 @@ def _record_published_media_in_db(
                 order_index=idx,
             )
 
+    if not first_image_key and auto_poster_key:
+        first_image_key = auto_poster_key
+
     update_fields: list[str] = []
     if first_video_key:
         clip.video_file.name = first_video_key
@@ -236,6 +318,12 @@ def _record_published_media_in_db(
         except Exception:
             pass
         update_fields.extend(["poster_image", "poster_url"])
+    if auto_thumb_key:
+        try:
+            clip.thumbnail_url = default_storage.url(auto_thumb_key)
+            update_fields.append("thumbnail_url")
+        except Exception:
+            pass
 
     if update_fields:
         Clip.objects.filter(id=clip.id).update(
@@ -247,15 +335,28 @@ def publish(clip: Clip, *, by: str = "pipeline") -> Clip:
     """
     Approves and publishes a clip: copies quarantined media to public storage (S3/CloudFront)
     BEFORE opening the DB transaction, then atomically marks APPROVED, caches SHA-256 decisions,
-    refreshes uploader trust, and cleans up private quarantine copies on commit.
+    refreshes uploader trust, cleans up private quarantine copies, and kicks off adaptive HLS packaging.
     """
-    published_entries, quarantine_keys_to_delete = _upload_quarantined_media_to_public(clip)
+    from apps.moderation.media import enqueue_hls_packaging
+
+    (
+        published_entries,
+        quarantine_keys_to_delete,
+        auto_poster_key,
+        auto_thumb_key,
+        video_bytes_for_hls,
+    ) = _upload_quarantined_media_to_public(clip)
 
     with transaction.atomic():
         locked = Clip.objects.select_for_update().select_related("creator").get(id=clip.id)
         was_already_approved = locked.verification_status == Clip.VerificationStatus.APPROVED
 
-        _record_published_media_in_db(locked, published_entries)
+        _record_published_media_in_db(
+            locked,
+            published_entries,
+            auto_poster_key=auto_poster_key,
+            auto_thumb_key=auto_thumb_key,
+        )
 
         now = timezone.now()
         locked.verification_status = Clip.VerificationStatus.APPROVED
@@ -327,6 +428,15 @@ def publish(clip: Clip, *, by: str = "pipeline") -> Clip:
                         )
 
             transaction.on_commit(_cleanup_quarantine)
+
+        if video_bytes_for_hls and not (locked.hls_manifest_url or "").strip():
+            clip_id_str = str(locked.id)
+            hls_payload = video_bytes_for_hls
+            transaction.on_commit(
+                lambda cid=clip_id_str, payload=hls_payload: enqueue_hls_packaging(
+                    cid, payload, suffix=".mp4"
+                )
+            )
 
     logger.info("Clip %s published (by=%s)", clip.id, by)
     return locked

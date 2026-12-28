@@ -6,8 +6,10 @@ in `.env` or the shell.
 import asyncio
 from http.cookies import SimpleCookie
 import json
+import logging
 import os
 from pathlib import Path
+from urllib.parse import parse_qs
 from dotenv import load_dotenv
 
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
@@ -16,13 +18,19 @@ os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings.production")
 from django.conf import settings  # noqa: E402
 from django.contrib.staticfiles.handlers import ASGIStaticFilesHandler  # noqa: E402
 from django.core.asgi import get_asgi_application  # noqa: E402
+from django.db import close_old_connections  # noqa: E402
+
+logger = logging.getLogger("apps.realtime.ws")
 
 _raw_asgi_app = get_asgi_application()
 django_asgi_app = (
     ASGIStaticFilesHandler(_raw_asgi_app) if settings.DEBUG else _raw_asgi_app
 )
 
-from apps.accounts.auth import decode_user_from_token  # noqa: E402
+from apps.accounts.auth import (  # noqa: E402
+    decode_user_from_token,
+    verify_ws_ticket_stateless,
+)
 from apps.common.realtime import (  # noqa: E402
     get_events_since,
     subscribe_async_queue,
@@ -30,7 +38,19 @@ from apps.common.realtime import (  # noqa: E402
 )
 
 
-def _extract_ws_token(scope) -> str:
+def _extract_ws_credentials(scope) -> tuple[str, str]:
+    """Returns `(ws_ticket, session_token)` from query string, cookies, or Authorization header."""
+    ticket = ""
+    raw_qs = scope.get("query_string") or b""
+    if raw_qs:
+        try:
+            params = parse_qs(raw_qs.decode("latin1"))
+            ticket_vals = params.get("ticket")
+            if ticket_vals and ticket_vals[0]:
+                ticket = ticket_vals[0].strip()
+        except Exception:
+            pass
+
     headers = {
         k.decode("latin1").lower(): v.decode("latin1")
         for k, v in (scope.get("headers") or [])
@@ -41,15 +61,24 @@ def _extract_ws_token(scope) -> str:
         try:
             jar.load(cookie_header)
             if "barakah_http_token" in jar and jar["barakah_http_token"].value:
-                return jar["barakah_http_token"].value.strip()
+                return ticket, jar["barakah_http_token"].value.strip()
         except Exception:
             pass
 
     auth_header = headers.get("authorization", "")
     if auth_header.startswith("Bearer "):
-        return auth_header.removeprefix("Bearer ").strip()
+        return ticket, auth_header.removeprefix("Bearer ").strip()
 
-    return ""
+    return ticket, ""
+
+
+def _decode_token_with_clean_db(token: str):
+    """Safely closes stale DB connections before/after resolving a cookie/Bearer JWT in a worker thread."""
+    close_old_connections()
+    try:
+        return decode_user_from_token(token)
+    finally:
+        close_old_connections()
 
 
 async def websocket_interactions_handler(scope, receive, send):
@@ -58,9 +87,27 @@ async def websocket_interactions_handler(scope, receive, send):
     if event["type"] != "websocket.connect":
         return
 
-    token = _extract_ws_token(scope)
-    user = await asyncio.to_thread(decode_user_from_token, token) if token else None
-    if not user:
+    ticket, token = _extract_ws_credentials(scope)
+    authenticated_user_id: str | None = None
+
+    if ticket:
+        authenticated_user_id = verify_ws_ticket_stateless(ticket)
+
+    if not authenticated_user_id and token:
+        try:
+            user = await asyncio.to_thread(_decode_token_with_clean_db, token)
+            if user and user.is_email_verified:
+                authenticated_user_id = str(user.id)
+        except Exception:
+            logger.exception("WebSocket cookie/bearer token DB lookup failed")
+
+    if not authenticated_user_id:
+        logger.warning(
+            "WebSocket rejected (4401): has_ticket=%s has_token=%s path=%s",
+            bool(ticket),
+            bool(token),
+            scope.get("path", ""),
+        )
         await send({"type": "websocket.close", "code": 4401})
         return
 

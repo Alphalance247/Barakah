@@ -25,7 +25,7 @@ class FeedAndInteractionTests(TestCase):
             password="StrongPassword123!",
             full_name="Viewer One",
             is_email_verified=True,
-            daily_watch_limit=20,
+            daily_watch_limit=30,
         )
         self.viewer_token = create_access_token(self.viewer)
         self.viewer_headers = {
@@ -118,7 +118,7 @@ class FeedAndInteractionTests(TestCase):
             HTTP_HOST="localhost",
         )
         self.assertEqual(r_guest.status_code, 200)
-        self.assertEqual(r_guest.json()["effective_limit"], 20)
+        self.assertEqual(r_guest.json()["effective_limit"], 30)
         self.assertFalse(r_guest.json()["can_extend_today"])
 
         # Authenticated user can extend at most twice (+20 max/day)
@@ -143,8 +143,8 @@ class FeedAndInteractionTests(TestCase):
         DailyWatchSession.objects.create(
             user=self.viewer,
             fajr_cycle_date=cycle_date,
-            watched_count=20,
-            carried_watched_count=20,
+            watched_count=30,
+            carried_watched_count=30,
         )
         r = self.client.get("/api/v1/feed?tab=following", follow=True, **self.viewer_headers)
         self.assertEqual(r.status_code, 200)
@@ -288,7 +288,7 @@ class FeedAndInteractionTests(TestCase):
         )
         self.assertEqual(r_reshare.status_code, 401)
 
-    def test_base64_avatar_rejected_and_health_reports_120s(self):
+    def test_base64_avatar_rejected_and_health_reports_180s_and_30_limit(self):
         r_avatar = self.client.patch(
             "/api/v1/profiles/me",
             data='{"avatar_url": "data:image/png;base64,iVBORw0KGgo="}',
@@ -300,7 +300,27 @@ class FeedAndInteractionTests(TestCase):
 
         r_health = self.client.get("/api/v1/health", HTTP_HOST="localhost")
         self.assertEqual(r_health.status_code, 200)
-        self.assertEqual(r_health.json()["max_clip_duration_seconds"], 120)
+        self.assertEqual(r_health.json()["max_clip_duration_seconds"], 180)
+        self.assertEqual(r_health.json()["default_daily_watch_limit"], 30)
+
+        # Upgrading daily watch limit (30 -> 50 -> 75) persists and updates effective feed quota
+        r_up50 = self.client.patch(
+            "/api/v1/profiles/me/watch-limit",
+            data='{"daily_watch_limit": 50}',
+            content_type="application/json",
+            **self.viewer_headers,
+        )
+        self.assertEqual(r_up50.status_code, 200)
+        self.assertEqual(r_up50.json()["daily_watch_limit"], 50)
+
+        r_up75 = self.client.patch(
+            "/api/v1/profiles/me/watch-limit",
+            data='{"daily_watch_limit": 75}',
+            content_type="application/json",
+            **self.viewer_headers,
+        )
+        self.assertEqual(r_up75.status_code, 200)
+        self.assertEqual(r_up75.json()["daily_watch_limit"], 75)
 
 
 class FeedRankingTests(TestCase):
@@ -460,3 +480,250 @@ class FeedRankingTests(TestCase):
         unseen_set = {str(c.id) for c in self.clips[15:]}
         # Every single clip in top 10 should come from the 10 unseen clips!
         self.assertEqual(set(top_10_ids), unseen_set)
+
+
+class LibraryPaginationAndMindfulCapTests(TestCase):
+    """Verifies 6-by-6 Library pagination, mindful 30-clip browse cap, search/topic 60-clip cap, and refresh rotation."""
+
+    def setUp(self):
+        cache.clear()
+        self.creator = User.objects.create_user(
+            username="libcreator",
+            email="libcreator@example.com",
+            password="StrongPassword!123",
+            full_name="Library Creator",
+            is_verified_creator=True,
+            is_email_verified=True,
+        )
+        self.clips = []
+        for idx in range(36):
+            clip = Clip.objects.create(
+                creator=self.creator,
+                title=f"Mindful Reflection {idx:02d}",
+                caption=f"Short beneficial reminder number {idx:02d} on quran",
+                video_url=f"https://cdn.example.com/lib_{idx:02d}.mp4",
+                poster_url=f"https://cdn.example.com/lib_{idx:02d}.jpg",
+                scholar_name="Library Creator",
+                category_label="Quran",
+                filter_key="quran",
+                topic_tags=["quran"],
+                duration_seconds=45,
+                verification_status=Clip.VerificationStatus.APPROVED,
+                is_popular_this_week=(idx < 10),
+                saves_count=100 - idx,
+                views_count=500 - idx,
+            )
+            self.clips.append(clip)
+
+    def test_library_paginates_six_by_six_and_caps_unfiltered_browse_at_30(self):
+        page1 = self.client.get("/api/v1/library/")
+        self.assertEqual(page1.status_code, 200)
+        d1 = page1.json()
+        self.assertEqual(len(d1["explore_clips"]), 6)
+        self.assertEqual(len(d1["popular_clips"]), 6)
+        self.assertEqual(d1["total_explore_count"], 36)
+        self.assertEqual(d1["browse_cap"], 30)
+        self.assertTrue(d1["has_more"])
+        self.assertEqual(d1["next_offset"], 6)
+        self.assertFalse(d1["capped_for_mindful_browse"])
+
+        page2 = self.client.get("/api/v1/library/?limit=6&offset=6")
+        self.assertEqual(page2.status_code, 200)
+        d2 = page2.json()
+        self.assertEqual(len(d2["explore_clips"]), 6)
+        # Popular row is skipped on subsequent pages to keep scrolling fast
+        self.assertEqual(d2["popular_clips"], [])
+        self.assertTrue(d2["has_more"])
+        self.assertEqual(d2["next_offset"], 12)
+        self.assertTrue(
+            {c["id"] for c in d1["explore_clips"]}.isdisjoint(
+                {c["id"] for c in d2["explore_clips"]}
+            )
+        )
+
+        # Page 5 (offset 24..30) hits the 30-clip unfiltered mindful browse cap
+        page5 = self.client.get("/api/v1/library/?limit=6&offset=24")
+        self.assertEqual(page5.status_code, 200)
+        d5 = page5.json()
+        self.assertEqual(len(d5["explore_clips"]), 6)
+        self.assertFalse(d5["has_more"])
+        self.assertIsNone(d5["next_offset"])
+        self.assertTrue(d5["capped_for_mindful_browse"])
+
+        # Beyond the cap returns an empty slice
+        page6 = self.client.get("/api/v1/library/?limit=6&offset=30")
+        self.assertEqual(page6.status_code, 200)
+        d6 = page6.json()
+        self.assertEqual(d6["explore_clips"], [])
+        self.assertFalse(d6["has_more"])
+        self.assertTrue(d6["capped_for_mindful_browse"])
+
+    def test_targeted_search_or_topic_raises_cap_to_60_and_refresh_seed_rotates(self):
+        # Filtering by topic raises browse_cap to 60 so all 36 clips can be reached
+        topic_page6 = self.client.get("/api/v1/library/?topic=quran&limit=6&offset=30")
+        self.assertEqual(topic_page6.status_code, 200)
+        dt = topic_page6.json()
+        self.assertEqual(dt["browse_cap"], 60)
+        self.assertEqual(len(dt["explore_clips"]), 6)
+        self.assertFalse(dt["has_more"])
+        self.assertFalse(dt["capped_for_mindful_browse"])
+
+        # Refresh seed deterministically rotates the curated browse window
+        seed_a_1 = [
+            c["id"]
+            for c in self.client.get("/api/v1/library/?limit=6&offset=0&refresh_seed=101").json()[
+                "explore_clips"
+            ]
+        ]
+        seed_a_2 = [
+            c["id"]
+            for c in self.client.get("/api/v1/library/?limit=6&offset=0&refresh_seed=101").json()[
+                "explore_clips"
+            ]
+        ]
+        seed_b = [
+            c["id"]
+            for c in self.client.get("/api/v1/library/?limit=6&offset=0&refresh_seed=202").json()[
+                "explore_clips"
+            ]
+        ]
+        self.assertEqual(seed_a_1, seed_a_2)
+        self.assertNotEqual(seed_a_1, seed_b)
+
+    def test_popular_this_week_paginates_six_by_six(self):
+        pop1 = self.client.get("/api/v1/library/popular")
+        self.assertEqual(pop1.status_code, 200)
+        p1 = pop1.json()
+        self.assertEqual(len(p1["clips"]), 6)
+        self.assertEqual(p1["total_count"], 10)
+        self.assertTrue(p1["has_more"])
+        self.assertEqual(p1["next_offset"], 6)
+
+        pop2 = self.client.get("/api/v1/library/popular?limit=6&offset=6")
+        self.assertEqual(pop2.status_code, 200)
+        p2 = pop2.json()
+        self.assertEqual(len(p2["clips"]), 4)
+        self.assertFalse(p2["has_more"])
+        self.assertIsNone(p2["next_offset"])
+
+    def test_saved_sql_pagination_six_by_six_and_hls_webp_fields(self):
+        from apps.interactions.models import SavedClip
+        from apps.moderation.media import _build_hls_ladder, make_webp_thumbnail_bytes
+        from PIL import Image
+        import io
+
+        # Attach HLS + WebP thumbnail onto clip 0 and verify feed/library expose them
+        self.clips[0].hls_manifest_url = "https://cdn.example.com/hls/clip0/master.m3u8"
+        self.clips[0].thumbnail_url = "https://cdn.example.com/thumbs/clip0.webp"
+        self.clips[0].save(update_fields=["hls_manifest_url", "thumbnail_url"])
+
+        # Save 9 clips for creator and verify 6-by-6 SQL pagination
+        for idx in range(9):
+            SavedClip.objects.create(user=self.creator, clip=self.clips[idx])
+
+        headers = {
+            "HTTP_AUTHORIZATION": f"Bearer {create_access_token(self.creator)}",
+            "HTTP_HOST": "localhost",
+        }
+        s1 = self.client.get("/api/v1/saved/?limit=6&offset=0", **headers)
+        self.assertEqual(s1.status_code, 200)
+        d1 = s1.json()
+        self.assertEqual(len(d1["saved_reels"]), 6)
+        self.assertTrue(d1["has_more"])
+        self.assertEqual(d1["next_offset"], 6)
+        self.assertEqual(d1["total_saved_reels_count"], 9)
+
+        s2 = self.client.get("/api/v1/saved/?limit=6&offset=6", **headers)
+        self.assertEqual(s2.status_code, 200)
+        d2 = s2.json()
+        self.assertEqual(len(d2["saved_reels"]), 3)
+        self.assertFalse(d2["has_more"])
+        self.assertIsNone(d2["next_offset"])
+        self.assertEqual(d2["collections"], [])
+        self.assertTrue(
+            {c["id"] for c in d1["saved_reels"]}.isdisjoint(
+                {c["id"] for c in d2["saved_reels"]}
+            )
+        )
+
+        # Feed exposes hls_url and Library grid prefers lightweight WebP thumbnail_url
+        feed_res = self.client.get(
+            f"/api/v1/feed/?tab=explore&focus_clip_id={self.clips[0].id}",
+            **headers,
+        )
+        self.assertEqual(feed_res.status_code, 200)
+        focused = next(
+            (c for c in feed_res.json()["clips"] if c["id"] == str(self.clips[0].id)),
+            None,
+        )
+        self.assertIsNotNone(focused)
+        self.assertEqual(focused["hls_url"], "https://cdn.example.com/hls/clip0/master.m3u8")
+
+        # Verify WebP thumbnail generator produces <= 480px WebP bytes
+        buf = io.BytesIO()
+        Image.new("RGB", (1080, 1920), (15, 92, 77)).save(buf, format="JPEG")
+        webp_bytes = make_webp_thumbnail_bytes(buf.getvalue())
+        self.assertIsNotNone(webp_bytes)
+        with Image.open(io.BytesIO(webp_bytes)) as thumb_im:
+            self.assertEqual(thumb_im.format, "WEBP")
+            self.assertLessEqual(thumb_im.size[0], 480)
+
+        # Verify HLS ladder always puts 480p fast-start first and never upscales
+        ladder_1080 = _build_hls_ladder(1080, 1920)
+        self.assertEqual([t["short_side"] for t in ladder_1080], [480, 720, 1080])
+        ladder_480 = _build_hls_ladder(480, 854)
+        self.assertEqual([t["short_side"] for t in ladder_480], [480])
+
+    def test_public_clip_share_preview_endpoint(self):
+        approved_clip = self.clips[0]
+        approved_clip.poster_url = "https://cdn.example.com/posters/clip0.jpg"
+        approved_clip.duration_seconds = 48
+        approved_clip.save(update_fields=["poster_url", "duration_seconds"])
+
+        # Public unauthenticated crawler request returns approved clip metadata + Cache-Control
+        res = self.client.get(f"/api/v1/content/clips/{approved_clip.id}/preview")
+        self.assertEqual(res.status_code, 200)
+        self.assertIn("public", res.headers.get("Cache-Control", ""))
+        data = res.json()
+        self.assertEqual(data["id"], str(approved_clip.id))
+        self.assertEqual(data["duration_label"], "0:48")
+        self.assertEqual(data["poster_url"], "https://cdn.example.com/posters/clip0.jpg")
+        self.assertEqual(data["media_type"], "VIDEO")
+        self.assertTrue(data["is_verified"])
+
+        # Pending/non-approved clips are never exposed publicly (404)
+        pending_clip = Clip.objects.create(
+            creator=self.creator,
+            format=Clip.FormatChoices.REEL,
+            title="Pending Reflection",
+            caption="Awaiting review",
+            verification_status=Clip.VerificationStatus.PENDING,
+        )
+        res_pending = self.client.get(f"/api/v1/content/clips/{pending_clip.id}/preview")
+        self.assertEqual(res_pending.status_code, 404)
+
+        # Invalid UUID also returns 404 cleanly
+        res_bad = self.client.get("/api/v1/content/clips/not-a-uuid/preview")
+        self.assertEqual(res_bad.status_code, 404)
+
+    def test_creator_og_avatar_endpoint_and_webp_to_jpeg_conversion(self):
+        from apps.moderation.media import convert_image_bytes_to_jpeg
+        from PIL import Image
+        import io
+
+        # WebP image converts cleanly to a square 360x360 JPEG for Open Graph cards
+        buf = io.BytesIO()
+        Image.new("RGBA", (600, 400), (15, 92, 77, 255)).save(buf, format="WEBP")
+        jpeg_bytes = convert_image_bytes_to_jpeg(buf.getvalue(), square_size=360)
+        self.assertIsNotNone(jpeg_bytes)
+        with Image.open(io.BytesIO(jpeg_bytes)) as out_im:
+            self.assertEqual(out_im.format, "JPEG")
+            self.assertEqual(out_im.size, (360, 360))
+
+        # Creator without avatar returns 404 cleanly so OG image falls back to initials
+        res = self.client.get(
+            f"/api/v1/profiles/creators/{self.creator.username}/og-avatar.jpg"
+        )
+        self.assertEqual(res.status_code, 404)
+
+

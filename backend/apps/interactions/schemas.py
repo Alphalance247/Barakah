@@ -90,7 +90,7 @@ class SavedReelItemSchema(Schema):
     image_url: str
     video_url: str
     alt: str
-    duration_seconds: int = 120
+    duration_seconds: int = 180
 
 
 class NextReflectionReminderSchema(Schema):
@@ -110,6 +110,8 @@ class SavedOverviewResponseSchema(Schema):
     next_reflection_reminder: NextReflectionReminderSchema
     collections: list[SavedCollectionItemSchema]
     saved_reels: list[SavedReelItemSchema]
+    has_more: bool = False
+    next_offset: int | None = None
 
 
 class SavedWatchResponseSchema(Schema):

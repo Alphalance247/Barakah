@@ -9,13 +9,19 @@ from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.files.storage import default_storage
 from django.db import IntegrityError, transaction
 from django.db.models import F, Q, QuerySet
-from django.http import HttpRequest
+from django.http import HttpRequest, HttpResponse
 from django.utils import timezone
 from ninja import File, Router, UploadedFile
 from apps.accounts.api import StructuredAPIError
 from apps.accounts.auth import get_optional_user, require_authenticated_user
 from apps.accounts.models import CreatorFollow, User
-from apps.common.cdn import resolve_cdn_poster_url, resolve_cdn_video_url
+from apps.common.cdn import (
+    resolve_cdn_hls_url,
+    resolve_cdn_poster_url,
+    resolve_cdn_thumbnail_url,
+    resolve_cdn_video_url,
+    resolve_clip_media_payload,
+)
 from apps.common.ratelimit import rate_limit
 from apps.common.validators import (
     MAX_UPLOAD_FILE_BYTES,
@@ -54,6 +60,7 @@ from .schemas import (
     PopularThisWeekClipSchema,
     PopularThisWeekResponseSchema,
     LibraryWatchResponseSchema,
+    ClipSharePreviewSchema,
 )
 
 content_router = Router()
@@ -101,8 +108,9 @@ def _apply_library_filters_and_sort(
     clean_filter = filter_key.strip().lower()
     if clean_filter and clean_filter != "all":
         if clean_filter == "clips":
-            # Short Clips filter: Vertical Reels <= 120s (2 minutes)
-            qs = qs.filter(format=Clip.FormatChoices.REEL, duration_seconds__lte=120)
+            # Short Clips filter: Vertical Reels <= 180s (3 minutes)
+            max_cap = getattr(settings, "BARAKAH_MAX_CLIP_DURATION_SECONDS", 180)
+            qs = qs.filter(format=Clip.FormatChoices.REEL, duration_seconds__lte=max_cap)
         elif clean_filter == "under_60s":
             # Quick < 1 min short clips
             qs = qs.filter(duration_seconds__lte=60)
@@ -272,10 +280,10 @@ def submit_clip_for_verification(request: HttpRequest, payload: SubmitClipInput)
 
         ordered_uploads = [upload_by_id[uid] for uid in parsed_ids]
         has_video = any(u.media_type == UploadedMedia.MediaType.VIDEO for u in ordered_uploads)
+        # Always derive Clip.format strictly from actual uploaded media types so photo uploads
+        # are never misclassified as Reels even if the client tab defaulted to "REEL".
         resolved_format = (
-            Clip.FormatChoices.REEL
-            if (payload.format == "REEL" or has_video)
-            else Clip.FormatChoices.POST
+            Clip.FormatChoices.REEL if has_video else Clip.FormatChoices.POST
         )
         if resolved_format == Clip.FormatChoices.REEL and len(ordered_uploads) > 1:
             ordered_uploads = [
@@ -507,6 +515,90 @@ def submit_clip_appeal(request: HttpRequest, clip_id: str, payload: AppealInput)
     }
 
 
+@content_router.get("/clips/{clip_id}/preview", response=ClipSharePreviewSchema)
+@rate_limit("clip_share_preview", limit=180, window_seconds=60)
+def get_clip_share_preview(request: HttpRequest, response: HttpResponse, clip_id: str):
+    """
+    Lightweight public read-only metadata for social link previews (Open Graph / Twitter /
+    WhatsApp / Slack) and `/clip/[id]` sharing. Strictly serves APPROVED clips only.
+    """
+    parsed_id = parse_uuid_or_none(clip_id)
+    if parsed_id is None:
+        raise StructuredAPIError(
+            status_code=404,
+            code="CLIP_NOT_FOUND",
+            message="This reflection could not be found.",
+        )
+
+    clip = (
+        Clip.objects.select_related("creator")
+        .filter(id=parsed_id, verification_status=Clip.VerificationStatus.APPROVED)
+        .first()
+    )
+    if clip is None:
+        raise StructuredAPIError(
+            status_code=404,
+            code="CLIP_NOT_FOUND",
+            message="This reflection is no longer available.",
+        )
+
+    raw_video = (clip.resolved_video_url or "").strip()
+    is_image_post = clip.format == Clip.FormatChoices.POST or any(
+        raw_video.lower().split("?")[0].endswith(ext)
+        for ext in (".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif")
+    )
+    poster_url = resolve_cdn_poster_url(clip.resolved_poster_url)
+    if not poster_url or poster_url.lower().split("?")[0].endswith(".webp"):
+        from apps.moderation.media import ensure_clip_poster_url
+
+        poster_url = ensure_clip_poster_url(clip) or poster_url
+
+    thumbnail_url = resolve_cdn_thumbnail_url(clip.thumbnail_url, poster_url or clip.resolved_poster_url)
+    image_src = poster_url or (resolve_cdn_poster_url(raw_video) if is_image_post else "")
+
+    creator = clip.creator
+    display_name = (
+        (creator.full_name or "").strip()
+        or (creator.username or "").strip()
+        or (clip.scholar_name or "").strip()
+        or "Barakah Member"
+    )
+    topic_label = (
+        (clip.topic_tags[0] if isinstance(clip.topic_tags, list) and clip.topic_tags else "")
+        or (clip.category_label or "").strip()
+        or (clip.filter_key or "Reflection").replace("_", " ").title()
+    )
+    title = (clip.title or "").strip() or (clip.caption or "").strip()[:90] or "Beneficial Islamic Reflection"
+
+    response["Cache-Control"] = "public, max-age=300, s-maxage=600"
+    return ClipSharePreviewSchema(
+        id=str(clip.id),
+        title=title,
+        caption=(clip.caption or "").strip()[:280],
+        topic_label=str(topic_label)[:60],
+        filter_key=(clip.filter_key or "quran").strip(),
+        scholar=display_name,
+        creator_username=(creator.username or "").strip(),
+        creator_avatar_url=clean_avatar_url(creator.avatar_url),
+        is_verified=True,
+        media_type="IMAGE" if is_image_post else "VIDEO",
+        duration_seconds=int(clip.duration_seconds or 0),
+        duration_label=_format_duration_mmss(int(clip.duration_seconds or 0)),
+        poster_url=poster_url,
+        thumbnail_url=thumbnail_url,
+        image_src=image_src,
+        likes_count=int(clip.likes_count or 0),
+        saves_count=int(clip.saves_count or 0),
+        created_at_iso=clip.created_at.isoformat() if clip.created_at else "",
+    )
+
+
+LIBRARY_PAGE_SIZE = 6
+LIBRARY_POPULAR_ROW_LIMIT = 6
+LIBRARY_BROWSE_CAP = 30  # Mindful cap (5 pages of 6) when casually browsing unfiltered
+LIBRARY_SEARCH_CAP = 60  # Deeper cap (10 pages of 6) when searching or filtering by topic
+
+
 @library_router.get("", response=LibraryResponseSchema)
 @library_router.get("/", response=LibraryResponseSchema)
 @rate_limit("library_read", limit=120, window_seconds=60)
@@ -515,21 +607,32 @@ def list_library_content(
     q: str = "",
     topic: str = "all",
     sort_by: str = "recent",
-    limit: int = 30,
+    limit: int = LIBRARY_PAGE_SIZE,
     offset: int = 0,
+    refresh_seed: int | None = None,
 ):
     """
-    Returns curated 'Popular this week' clips and paginated 'Explore Clips' short reels grid
-    from the database with real-time search, topic filtering, and sort orders.
+    Returns curated 'Popular this week' clips (on page 0) and 6-by-6 paginated
+    'Explore Clips' bounded by a mindful browse cap (30 clips unfiltered; 60 clips
+    when searching or filtering by a specific topic) so the Library stays fast
+    and never degrades into an endless 10,000-clip doomscroll.
     """
-    safe_limit = max(1, min(int(limit), 60))
+    import hashlib
+
+    safe_limit = max(1, min(int(limit), 30))
     safe_offset = max(0, int(offset))
+    clean_q = q.strip()
+    clean_topic = (topic or "all").strip().lower()
+    is_targeted_lookup = bool(clean_q) or clean_topic != "all"
+    browse_cap = LIBRARY_SEARCH_CAP if is_targeted_lookup else LIBRARY_BROWSE_CAP
+
     user = get_optional_user(request)
     saved_clip_ids: set[str] = set()
     if user:
-        from apps.feed.ranking import record_user_search_signal
+        if safe_offset == 0:
+            from apps.feed.ranking import record_user_search_signal
 
-        record_user_search_signal(user, query=q, topic_filter=topic)
+            record_user_search_signal(user, query=clean_q, topic_filter=clean_topic)
         saved_clip_ids = {
             str(cid)
             for cid in SavedClip.objects.filter(user=user).values_list(
@@ -541,25 +644,48 @@ def list_library_content(
         verification_status=Clip.VerificationStatus.APPROVED
     ).select_related("creator")
 
-    # 1. Popular This Week query (bounded)
-    popular_base = _apply_library_filters_and_sort(
-        base_approved.filter(is_popular_this_week=True),
-        q=q,
-        filter_key=topic,
-        sort_by=sort_by if sort_by != "recent" else "popular",
-    )
-    total_popular_count = popular_base.count()
-    popular_qs = popular_base[:20]
+    # 1. Popular This Week row (only queried on offset == 0 to keep subsequent 6-by-6 pages instant)
+    if safe_offset == 0:
+        popular_base = _apply_library_filters_and_sort(
+            base_approved.filter(is_popular_this_week=True),
+            q=clean_q,
+            filter_key=clean_topic,
+            sort_by=sort_by if sort_by != "recent" else "popular",
+        )
+        total_popular_count = popular_base.count()
+        popular_qs = list(popular_base[:LIBRARY_POPULAR_ROW_LIMIT])
+    else:
+        total_popular_count = 0
+        popular_qs = []
 
-    # 2. Explore Short Clips query (paginated)
+    # 2. Explore Short Clips query (6-by-6 paginated within the mindful browse window)
     explore_base = _apply_library_filters_and_sort(
         base_approved,
-        q=q,
-        filter_key=topic,
+        q=clean_q,
+        filter_key=clean_topic,
         sort_by=sort_by,
     )
     total_explore_count = explore_base.count()
-    explore_qs = explore_base[safe_offset : safe_offset + safe_limit]
+    window_total = min(total_explore_count, browse_cap)
+
+    if safe_offset >= window_total:
+        explore_qs = []
+    elif refresh_seed is not None and not clean_q:
+        # Deterministic rotation when user asks to refresh for a fresh set of curated clips
+        pool_ids = list(
+            explore_base.values_list("id", flat=True)[: max(browse_cap * 4, 120)]
+        )
+        pool_ids.sort(
+            key=lambda cid: hashlib.sha256(
+                f"lib:{refresh_seed}:{cid}".encode("utf-8")
+            ).hexdigest()
+        )
+        page_ids = pool_ids[safe_offset : min(safe_offset + safe_limit, window_total)]
+        clips_by_id = {c.id: c for c in base_approved.filter(id__in=page_ids)}
+        explore_qs = [clips_by_id[cid] for cid in page_ids if cid in clips_by_id]
+    else:
+        slice_end = min(safe_offset + safe_limit, window_total)
+        explore_qs = list(explore_base[safe_offset:slice_end])
 
     popular_items = [
         LibraryPopularClipSchema(
@@ -579,7 +705,7 @@ def list_library_content(
             views=_format_compact_views(c.views_count),
             views_count=c.views_count,
             saves_count=c.saves_count,
-            image_url=resolve_cdn_poster_url(c.resolved_poster_url),
+            image_url=resolve_cdn_thumbnail_url(c.resolved_thumbnail_url, c.resolved_poster_url),
             video_url=resolve_cdn_video_url(c.resolved_video_url, request=request),
             is_saved=str(c.id) in saved_clip_ids,
             created_at_iso=c.created_at.isoformat(),
@@ -606,7 +732,7 @@ def list_library_content(
             views_count=c.views_count,
             saves_count=c.saves_count,
             alt=f"{c.title} uploaded by {c.creator.full_name if c.creator else c.scholar_name}",
-            image_url=resolve_cdn_poster_url(c.resolved_poster_url),
+            image_url=resolve_cdn_thumbnail_url(c.resolved_thumbnail_url, c.resolved_poster_url),
             video_url=resolve_cdn_video_url(c.resolved_video_url, request=request),
             is_saved=str(c.id) in saved_clip_ids,
             created_at_iso=c.created_at.isoformat(),
@@ -614,15 +740,23 @@ def list_library_content(
         for c in explore_qs
     ]
 
+    next_offset = safe_offset + len(explore_items)
+    has_more = next_offset < window_total and len(explore_items) > 0
+    capped_for_mindful_browse = (not has_more) and (total_explore_count > window_total)
+
     return LibraryResponseSchema(
-        query=q,
-        active_filter=topic,
+        query=clean_q,
+        active_filter=clean_topic,
         sort_by=sort_by,
         total_popular_count=total_popular_count,
         total_explore_count=total_explore_count,
         curated_and_verified=True,
         popular_clips=popular_items,
         explore_clips=explore_items,
+        has_more=has_more,
+        next_offset=next_offset if has_more else None,
+        browse_cap=browse_cap,
+        capped_for_mindful_browse=capped_for_mindful_browse,
     )
 
 
@@ -717,18 +851,23 @@ def list_popular_this_week(
     category: str = "all",
     sort_by: str = "most_saved",
     q: str = "",
+    limit: int = LIBRARY_PAGE_SIZE,
+    offset: int = 0,
 ):
     """
     Returns the dedicated 'Popular This Week' 2-column catalog screen (/library/popular),
-    supporting category filters ('all', 'adhkar', 'tafsir', 'family', 'heart') and
-    sort toggle ('most_saved', 'latest').
+    paginated 6-by-6 (capped at 30 curated popular clips) with category filters and sort toggle.
     """
+    safe_limit = max(1, min(int(limit), 30))
+    safe_offset = max(0, int(offset))
+
     user = get_optional_user(request)
     saved_clip_ids: set[str] = set()
     if user:
-        from apps.feed.ranking import record_user_search_signal
+        if safe_offset == 0:
+            from apps.feed.ranking import record_user_search_signal
 
-        record_user_search_signal(user, query=q, topic_filter=category)
+            record_user_search_signal(user, query=q, topic_filter=category)
         saved_clip_ids = {
             str(cid)
             for cid in SavedClip.objects.filter(user=user).values_list(
@@ -757,20 +896,25 @@ def list_popular_this_week(
         clean_sort = "most_saved"
         qs = qs.order_by("-saves_count", "-views_count")
 
-    all_popular = list(qs)
+    all_popular = list(qs[: LIBRARY_BROWSE_CAP * 2])
     top_saved_clip_id: str | None = None
     if all_popular:
         most_saved_clip = max(all_popular, key=lambda c: (c.saves_count, c.views_count))
         top_saved_clip_id = str(most_saved_clip.id)
 
     clean_cat = category.strip().lower() or "all"
-    serialized_clips: list[PopularThisWeekClipSchema] = []
-
+    matching_clips: list[tuple[Clip, str]] = []
     for clip in all_popular:
         resolved_cat = _resolve_popular_week_category(clip)
         if clean_cat != "all" and resolved_cat != clean_cat:
             continue
+        matching_clips.append((clip, resolved_cat))
 
+    total_matching = min(len(matching_clips), LIBRARY_BROWSE_CAP)
+    page_slice = matching_clips[safe_offset : min(safe_offset + safe_limit, total_matching)]
+
+    serialized_clips: list[PopularThisWeekClipSchema] = []
+    for clip, resolved_cat in page_slice:
         is_top_saved = str(clip.id) == top_saved_clip_id
         badge_label = (
             "#1 Most Saved"
@@ -796,20 +940,25 @@ def list_popular_this_week(
                 views=f"{_format_compact_views(clip.views_count)} views",
                 views_count=clip.views_count,
                 saves_count=clip.saves_count,
-                image_url=resolve_cdn_poster_url(clip.resolved_poster_url),
+                image_url=resolve_cdn_thumbnail_url(clip.resolved_thumbnail_url, clip.resolved_poster_url),
                 video_url=resolve_cdn_video_url(clip.resolved_video_url, request=request),
                 is_saved=str(clip.id) in saved_clip_ids,
                 created_at_iso=clip.created_at.isoformat(),
             )
         )
 
+    next_offset = safe_offset + len(serialized_clips)
+    has_more = next_offset < total_matching and len(serialized_clips) > 0
+
     return PopularThisWeekResponseSchema(
         category=clean_cat,
         sort_by=clean_sort,
-        total_count=len(serialized_clips),
+        total_count=total_matching,
         period_label="Past 7 Days",
         verified_authentic=True,
         clips=serialized_clips,
+        has_more=has_more,
+        next_offset=next_offset if has_more else None,
     )
 
 
@@ -856,7 +1005,7 @@ def get_library_watch_queue(
     clean_cat = category.strip().lower() or "all"
     clean_sort = sort_by.strip().lower() or "recent"
     clean_q = q.strip()
-    max_cap = getattr(settings, "BARAKAH_MAX_CLIP_DURATION_SECONDS", 120)
+    max_cap = getattr(settings, "BARAKAH_MAX_CLIP_DURATION_SECONDS", 180)
 
     liked_clip_ids: set[str] = set()
     saved_clip_ids: set[str] = set()
@@ -883,8 +1032,9 @@ def get_library_watch_queue(
 
     base_approved = (
         Clip.objects.filter(verification_status=Clip.VerificationStatus.APPROVED)
-        .exclude(video_url="")
+        .filter(~Q(video_url="") | ~Q(poster_url=""))
         .select_related("creator")
+        .prefetch_related("media_assets")
     )
 
     if clean_source == "popular_page":
@@ -951,7 +1101,10 @@ def get_library_watch_queue(
         if cid in seen_ids:
             continue
         resolved_video = resolve_cdn_video_url(clip.resolved_video_url, request=request)
-        if not resolved_video:
+        media_type, media_urls = resolve_clip_media_payload(clip)
+        if media_type == "VIDEO" and not resolved_video:
+            continue
+        if media_type == "IMAGE" and not media_urls:
             continue
         seen_ids.add(cid)
 
@@ -984,7 +1137,11 @@ def get_library_watch_queue(
                 title=clip.title or clip.caption[:60],
                 video_src=resolved_video,
                 cdn_video_src=resolved_video,
+                hls_url=resolve_cdn_hls_url(clip.resolved_hls_url, request=request),
                 poster_url=resolve_cdn_poster_url(clip.resolved_poster_url),
+                media_type=media_type,
+                media_urls=media_urls,
+                aspect_ratio=(clip.aspect_ratio or "9:16"),
                 scholar=uploader_name,
                 scholar_slug=uploader_slug,
                 speaker_citation=speaker_citation,

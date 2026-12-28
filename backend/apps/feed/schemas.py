@@ -9,7 +9,11 @@ class FeedClipSchema(Schema):
     title: str
     video_src: str
     cdn_video_src: str
+    hls_url: str = ""
     poster_url: str
+    media_type: Literal["VIDEO", "IMAGE"] = "VIDEO"
+    media_urls: list[str] = []
+    aspect_ratio: str = "9:16"
     scholar: str
     scholar_slug: str
     speaker_citation: str = ""
@@ -31,7 +35,7 @@ class FeedClipSchema(Schema):
     is_reshared: bool = False
     is_following: bool = False
     duration_seconds: int
-    max_duration_seconds: int = 120
+    max_duration_seconds: int = 180
 
 
 class FiniteFeedResponse(Schema):
@@ -53,6 +57,6 @@ class FiniteFeedResponse(Schema):
     is_caught_up: bool
     fajr_cycle_date: str
     cdn_enabled: bool
-    max_clip_duration_seconds: int = 120
+    max_clip_duration_seconds: int = 180
     reset_time_label: str
     clips: list[FeedClipSchema]

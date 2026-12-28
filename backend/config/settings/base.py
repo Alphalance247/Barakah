@@ -146,10 +146,10 @@ TRUSTED_PROXY_IPS = [
     if ip.strip()
 ]
 
-# Barakah Domain Constants (2-minute / 120s maximum video duration with auto-trim)
-BARAKAH_MAX_CLIP_DURATION_SECONDS = 120
-BARAKAH_DEFAULT_DAILY_WATCH_LIMIT = 20
-BARAKAH_ALLOWED_DAILY_LIMITS = (20, 30, 50)
+# Barakah Domain Constants (3-minute / 180s maximum video duration with auto-trim)
+BARAKAH_MAX_CLIP_DURATION_SECONDS = 180
+BARAKAH_DEFAULT_DAILY_WATCH_LIMIT = 30
+BARAKAH_ALLOWED_DAILY_LIMITS = (30, 50, 75)
 
 # Admin URL path (defaults to "admin/" locally; production.py requires a custom non-default path)
 _raw_admin_path = os.getenv("DJANGO_ADMIN_PATH", "admin/").strip().strip("/")
@@ -221,8 +221,13 @@ AWS_QUERYSTRING_AUTH = os.getenv("AWS_QUERYSTRING_AUTH", _default_qs_auth).lower
     "yes",
 )
 AWS_S3_OBJECT_PARAMETERS = {
-    "CacheControl": "public, max-age=604800",
+    "CacheControl": "public, max-age=31536000, immutable",
 }
+BARAKAH_HLS_ENABLED = os.getenv("BARAKAH_HLS_ENABLED", "True").lower() in (
+    "true",
+    "1",
+    "yes",
+)
 
 AWS_USE_INSTANCE_ROLE = os.getenv("AWS_USE_INSTANCE_ROLE", "False").lower() in (
     "true",
@@ -239,13 +244,25 @@ S3_STORAGE_ENABLED = bool(
 
 # Google Gemini Automated Content Verification
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+
+# Google OAuth 2.0 ("Continue with Google" Authorization Code + PKCE)
+GOOGLE_OAUTH_CLIENT_ID = os.getenv("GOOGLE_OAUTH_CLIENT_ID", "").strip()
+GOOGLE_OAUTH_CLIENT_SECRET = os.getenv("GOOGLE_OAUTH_CLIENT_SECRET", "").strip()
+GOOGLE_OAUTH_ALLOWED_ORIGINS = [
+    origin.strip().rstrip("/")
+    for origin in os.getenv(
+        "GOOGLE_OAUTH_ALLOWED_ORIGINS",
+        "http://localhost:3000,http://127.0.0.1:3000,https://barakah-i.vercel.app",
+    ).split(",")
+    if origin.strip()
+]
 GEMINI_MODEL_PRIMARY = os.getenv("GEMINI_MODEL_PRIMARY", "gemini-3.5-flash-lite").strip()
 GEMINI_MODEL_ESCALATION = os.getenv("GEMINI_MODEL_ESCALATION", "gemini-3.5-flash").strip()
 GEMINI_API_TIER = os.getenv("GEMINI_API_TIER", "free").strip().lower()
 ALLOW_FREE_TIER_WITH_REAL_DATA = os.getenv(
     "ALLOW_FREE_TIER_WITH_REAL_DATA", "False"
 ).lower() in ("true", "1", "yes")
-MODERATION_PROMPT_VERSION = "v1"
+MODERATION_PROMPT_VERSION = os.getenv("MODERATION_PROMPT_VERSION", "v3").strip() or "v3"
 MODERATION_SYNC_MODE = os.getenv("MODERATION_SYNC_MODE", "False").lower() in (
     "true",
     "1",

@@ -7,7 +7,7 @@ from apps.feed.schemas import FeedClipSchema
 
 class SubmitClipInput(Schema):
     format: Literal["REEL", "POST"] = "REEL"
-    aspect_ratio: Literal["9:16", "1:1"] = "9:16"
+    aspect_ratio: Literal["9:16", "1:1", "fill", "fit"] = "fill"
     caption: str = Field(..., min_length=1, max_length=1000)
     upload_ids: list[str] = Field(..., min_length=1, max_length=10)
     topics: list[str] = Field(default_factory=lambda: ["Quran Tadabbur"])
@@ -74,6 +74,10 @@ class LibraryResponseSchema(Schema):
     curated_and_verified: bool = True
     popular_clips: list[LibraryPopularClipSchema]
     explore_clips: list[LibraryExploreClipSchema]
+    has_more: bool = False
+    next_offset: int | None = None
+    browse_cap: int = 30
+    capped_for_mindful_browse: bool = False
 
 
 class PopularThisWeekClipSchema(Schema):
@@ -103,6 +107,8 @@ class PopularThisWeekResponseSchema(Schema):
     period_label: str = "Past 7 Days"
     verified_authentic: bool = True
     clips: list[PopularThisWeekClipSchema]
+    has_more: bool = False
+    next_offset: int | None = None
 
 
 class LibraryWatchResponseSchema(Schema):
@@ -112,3 +118,24 @@ class LibraryWatchResponseSchema(Schema):
     total_count: int
     initial_index: int = 0
     clips: list[FeedClipSchema]
+
+
+class ClipSharePreviewSchema(Schema):
+    id: str
+    title: str
+    caption: str
+    topic_label: str
+    filter_key: str
+    scholar: str
+    creator_username: str
+    creator_avatar_url: str = ""
+    is_verified: bool = True
+    media_type: Literal["VIDEO", "IMAGE"] = "VIDEO"
+    duration_seconds: int = 60
+    duration_label: str = "1:00"
+    poster_url: str = ""
+    thumbnail_url: str = ""
+    image_src: str = ""
+    likes_count: int = 0
+    saves_count: int = 0
+    created_at_iso: str = ""
