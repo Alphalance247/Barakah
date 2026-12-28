@@ -10,6 +10,7 @@ import {
 } from "@tanstack/react-query";
 import { BottomNav } from "@/components/layout/BottomNav";
 import { MaterialIcon } from "@/components/common/MaterialIcon";
+import { ShareSheet } from "@/components/common/ShareSheet";
 import { ClipThumbnail } from "@/components/common/ClipThumbnail";
 import { UserAvatarButton } from "@/components/common/UserAvatarButton";
 import {
@@ -117,6 +118,7 @@ export function PublicProfileView({ handle }: PublicProfileViewProps) {
   };
 
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
+  const [isShareOpen, setIsShareOpen] = useState(false);
 
   if (slug !== syncedSlug) {
     setSyncedSlug(slug);
@@ -217,26 +219,8 @@ export function PublicProfileView({ handle }: PublicProfileViewProps) {
     },
   });
 
-  const handleShareProfile = async () => {
-    const shareUrl =
-      typeof window !== "undefined"
-        ? window.location.href
-        : `/creator/${slug}`;
-    if (typeof navigator !== "undefined" && navigator.share) {
-      try {
-        await navigator.share({
-          title: `${(firstPageData ?? syncedCreatorData)?.name || slug} on Barakah`,
-          url: shareUrl,
-        });
-        return;
-      } catch {
-        // Fallback to clipboard
-      }
-    }
-    if (typeof navigator !== "undefined" && navigator.clipboard) {
-      await navigator.clipboard.writeText(shareUrl);
-      triggerToast("Profile link copied to clipboard");
-    }
+  const handleShareProfile = () => {
+    setIsShareOpen(true);
   };
 
   const creator =
@@ -806,6 +790,26 @@ export function PublicProfileView({ handle }: PublicProfileViewProps) {
       </main>
 
       <BottomNav activeTab="profile" />
+
+      <ShareSheet
+        isOpen={isShareOpen}
+        payload={
+          isShareOpen
+            ? {
+                url:
+                  typeof window !== "undefined"
+                    ? `${window.location.origin}/creator/${encodeURIComponent(creator?.slug || slug)}`
+                    : `/creator/${encodeURIComponent(creator?.slug || slug)}`,
+                title: creator?.name || slug,
+                creatorName: creator?.handle || `@${slug}`,
+                previewImageUrl: creator?.avatar || undefined,
+                kind: "profile",
+              }
+            : null
+        }
+        onClose={() => setIsShareOpen(false)}
+        onShowToast={triggerToast}
+      />
     </div>
   );
 }

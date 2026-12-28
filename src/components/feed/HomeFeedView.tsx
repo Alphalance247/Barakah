@@ -25,6 +25,7 @@ import {
   type DailyWatchLimitOption,
 } from "@/constants/barakah";
 import { MaterialIcon } from "@/components/common/MaterialIcon";
+import { ShareSheet, type SharePayload } from "@/components/common/ShareSheet";
 import { ReportClipSheet } from "@/components/moderation";
 import { UserAvatarButton } from "@/components/common/UserAvatarButton";
 import {
@@ -320,6 +321,7 @@ export function SingleReelStage({
   const [commentsCount, setCommentsCount] = useState(clip.comments_count);
   const [isFollowing, setIsFollowing] = useState(Boolean(clip.is_following));
   const [isCaptionExpanded, setIsCaptionExpanded] = useState(false);
+  const [isShareOpen, setIsShareOpen] = useState(false);
   const [streamState, setStreamState] = useState<
     "ready" | "buffering" | "network-error"
   >("ready");
@@ -1419,22 +1421,8 @@ export function SingleReelStage({
 
         <button
           type="button"
-          onClick={async () => {
-            const shareUrl =
-              typeof window !== "undefined"
-                ? `${window.location.origin}/feed?clip=${encodeURIComponent(clip.id)}`
-                : "";
-            try {
-              if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-                await navigator.clipboard.writeText(shareUrl);
-                onShowToast("Clip link copied to clipboard");
-              } else {
-                onShowToast("Copy not supported in this browser");
-              }
-            } catch {
-              onShowToast("Could not copy clip link");
-            }
-          }}
+          aria-label="Share reflection"
+          onClick={() => setIsShareOpen(true)}
           className="min-w-10 min-h-10 flex flex-col items-center justify-center group focus:outline-none cursor-pointer"
         >
           <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-black/35 backdrop-blur-md border border-white/10 flex items-center justify-center text-white shadow-md active:scale-90 transition-all duration-200">
@@ -1630,6 +1618,36 @@ export function SingleReelStage({
           </div>
         </div>
       </div>
+
+      {/* Social Media Share Bottom Sheet (renders in browser top layer via native <dialog>) */}
+      <ShareSheet
+        isOpen={isShareOpen}
+        payload={
+          isShareOpen
+            ? ({
+                url:
+                  typeof window !== "undefined"
+                    ? `${window.location.origin}/clip/${encodeURIComponent(clip.id)}`
+                    : `/clip/${encodeURIComponent(clip.id)}`,
+                title:
+                  (clip.title || "").trim() ||
+                  (clip.caption || "").trim().slice(0, 90) ||
+                  "Beneficial Reflection",
+                topicLabel: clip.topic_label || clip.tags?.[0] || undefined,
+                creatorName: clip.scholar,
+                previewImageUrl: clip.poster_url
+                  ? resolveCdnMediaUrl(clip.poster_url)
+                  : undefined,
+                kind: /\.(jpe?g|png|webp|gif|avif)(\?|$)/i.test(resolvedVideoSrc)
+                  ? "image"
+                  : "video",
+                durationLabel: `${Math.floor(Math.max(0, Math.round(actualDuration)) / 60)}:${String(Math.max(0, Math.round(actualDuration)) % 60).padStart(2, "0")}`,
+              } satisfies SharePayload)
+            : null
+        }
+        onClose={() => setIsShareOpen(false)}
+        onShowToast={onShowToast}
+      />
     </div>
   );
 }

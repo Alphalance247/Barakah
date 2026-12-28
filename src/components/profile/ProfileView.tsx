@@ -13,6 +13,7 @@ import { useTheme } from "@/hooks/useTheme";
 import { usePwaInstall } from "@/hooks/usePwaInstall";
 import { BottomNav } from "@/components/layout/BottomNav";
 import { MaterialIcon } from "@/components/common/MaterialIcon";
+import { ShareSheet } from "@/components/common/ShareSheet";
 import { ClipThumbnail } from "@/components/common/ClipThumbnail";
 import { VerificationProgressView } from "@/components/moderation";
 import {
@@ -119,6 +120,7 @@ export function ProfileView() {
   >("lectures");
   const [showWatchLimitModal, setShowWatchLimitModal] = useState(false);
   const [showAvatarModal, setShowAvatarModal] = useState(false);
+  const [isShareOpen, setIsShareOpen] = useState(false);
   const [showLogoutConfirmModal, setShowLogoutConfirmModal] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [isEditingProfile, setIsEditingProfile] = useState(false);
@@ -778,25 +780,7 @@ export function ProfileView() {
               )}
               <button
                 type="button"
-                onClick={async () => {
-                  const shareUrl =
-                    typeof window !== "undefined"
-                      ? `${window.location.origin}${publicProfileHref || "/profile"}`
-                      : "";
-                  try {
-                    if (
-                      typeof navigator !== "undefined" &&
-                      navigator.clipboard?.writeText
-                    ) {
-                      await navigator.clipboard.writeText(shareUrl);
-                      triggerToast("Profile link copied to clipboard");
-                    } else {
-                      triggerToast("Copy not supported in this browser");
-                    }
-                  } catch {
-                    triggerToast("Could not copy profile link");
-                  }
-                }}
+                onClick={() => setIsShareOpen(true)}
                 className="w-12 h-12 rounded-full bg-surface-container-low text-on-surface-variant hover:text-primary-dark flex items-center justify-center transition-colors shrink-0 cursor-pointer"
                 aria-label="Share Profile"
               >
@@ -1703,6 +1687,25 @@ export function ProfileView() {
           </div>
         </div>
       )}
+      <ShareSheet
+        isOpen={isShareOpen}
+        payload={
+          isShareOpen
+            ? {
+                url:
+                  typeof window !== "undefined"
+                    ? `${window.location.origin}${publicProfileHref || "/profile"}`
+                    : publicProfileHref || "/profile",
+                title: displayName,
+                creatorName: usernameInput ? `@${usernameInput}` : undefined,
+                previewImageUrl: avatarUrl || undefined,
+                kind: "profile",
+              }
+            : null
+        }
+        onClose={() => setIsShareOpen(false)}
+        onShowToast={triggerToast}
+      />
     </div>
   );
 }

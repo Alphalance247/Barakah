@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Plus_Jakarta_Sans, Inter, Amiri } from "next/font/google";
 import { QueryProvider } from "@/providers/QueryProvider";
+import { getSiteUrl } from "@/lib/shareMetadata";
 import "./globals.css";
 
 const plusJakartaSans = Plus_Jakarta_Sans({
@@ -24,12 +25,38 @@ const amiri = Amiri({
   display: "swap",
 });
 
+const SITE_URL = getSiteUrl();
+
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
   applicationName: "Barakah",
   title: "Barakah — Scroll with benefit",
   description:
     "Verified Islamic reminders and lectures, nothing else. A calm, finite short-video and lecture app built to leave you feeling benefited.",
   manifest: "/manifest.json",
+  openGraph: {
+    type: "website",
+    siteName: "Barakah",
+    url: SITE_URL,
+    title: "Barakah — Scroll with benefit",
+    description:
+      "Verified Islamic reminders and lectures, nothing else. A calm, finite short-video and lecture app built to leave you feeling benefited.",
+    images: [
+      {
+        url: "/opengraph-image",
+        width: 1200,
+        height: 630,
+        alt: "Barakah — Verified Islamic reminders and reflections",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Barakah — Scroll with benefit",
+    description:
+      "Verified Islamic reminders and lectures, nothing else. A calm, finite short-video and lecture app built to leave you feeling benefited.",
+    images: ["/opengraph-image"],
+  },
   appleWebApp: {
     capable: true,
     title: "Barakah",
