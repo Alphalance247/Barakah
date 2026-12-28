@@ -126,6 +126,12 @@ export function ProfileView() {
   const [isEditingProfile, setIsEditingProfile] = useState(false);
   const [selectedSubmission, setSelectedSubmission] =
     useState<ProfileMediaCard | null>(null);
+  const [clipPendingDelete, setClipPendingDelete] =
+    useState<ProfileMediaCard | null>(null);
+  const [recentlyDeleted, setRecentlyDeleted] = useState<{
+    id: string;
+    title: string;
+  } | null>(null);
 
   const cookieUser = getCookieAuthUser();
 
@@ -385,6 +391,61 @@ export function ProfileView() {
     onError: (err) => {
       triggerToast(
         err instanceof Error ? err.message : "Could not upload profile photo"
+      );
+    },
+  });
+
+  // Refresh every surface a deleted or restored post can appear on.
+  const refreshContentSurfaces = () => {
+    queryClient.invalidateQueries({ queryKey: ["my-profile"] });
+    queryClient.invalidateQueries({ queryKey: ["my-profile-items"] });
+    queryClient.invalidateQueries({ queryKey: ["public-creator"] });
+    queryClient.invalidateQueries({ queryKey: ["home-feed"] });
+    queryClient.invalidateQueries({ queryKey: ["library"] });
+    queryClient.invalidateQueries({ queryKey: ["saved"] });
+  };
+
+  const deleteClipMutation = useMutation({
+    mutationFn: (clipId: string) =>
+      apiRequest<{ clip_id: string; message: string }>(
+        `/content/clips/${clipId}`,
+        { method: "DELETE" }
+      ),
+    onSuccess: (_res, clipId) => {
+      const removed = clipPendingDelete;
+      setClipPendingDelete(null);
+      setSelectedSubmission(null);
+      refreshContentSurfaces();
+      // The server keeps the post recoverable for 30 days; surface that as an
+      // undo rather than making the person re-upload after a misplaced tap.
+      setRecentlyDeleted({
+        id: clipId,
+        title: removed?.title || "Your post",
+      });
+    },
+    onError: (err) => {
+      setClipPendingDelete(null);
+      triggerToast(
+        err instanceof Error ? err.message : "Could not remove that post"
+      );
+    },
+  });
+
+  const restoreClipMutation = useMutation({
+    mutationFn: (clipId: string) =>
+      apiRequest<{ clip_id: string; message: string }>(
+        `/content/clips/${clipId}/restore`,
+        { method: "POST" }
+      ),
+    onSuccess: () => {
+      setRecentlyDeleted(null);
+      refreshContentSurfaces();
+      triggerToast("Your post is back");
+    },
+    onError: (err) => {
+      setRecentlyDeleted(null);
+      triggerToast(
+        err instanceof Error ? err.message : "Could not restore that post"
       );
     },
   });
@@ -1085,33 +1146,64 @@ export function ProfileView() {
                     </>
                   );
 
+                  // Own content can be removed; saved items belong to someone
+                  // else and are unsaved from the Saved view instead.
+                  const canDelete = item.tab !== "saved";
+                  const deleteButton = canDelete ? (
+                    <button
+                      type="button"
+                      aria-label={`Delete ${item.title}`}
+                      title="Delete this post"
+                      onClick={(e) => {
+                        // The card itself navigates or opens a sheet; this sits
+                        // on top of it, so stop the tap from doing both.
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setClipPendingDelete(item);
+                      }}
+                      className="absolute top-1.5 right-1.5 z-20 w-12 h-12 flex items-center justify-center rounded-full text-white/90 bg-black/45 backdrop-blur-xs hover:bg-black/65 active:scale-95 transition-all cursor-pointer"
+                    >
+                      <MaterialIcon name="delete" className="text-lg" />
+                    </button>
+                  ) : null;
+
                   if (isSubmissionCard) {
                     return (
-                      <button
-                        type="button"
+                      <div
                         key={`${item.tab}-${item.id}`}
-                        onClick={() => setSelectedSubmission(item)}
-                        className="bg-surface-container-lowest rounded-xl overflow-hidden shadow-2xs flex flex-col hover:opacity-95 transition-opacity cursor-pointer"
+                        className="relative bg-surface-container-lowest rounded-xl overflow-hidden shadow-2xs flex flex-col"
                       >
-                        {cardBody}
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedSubmission(item)}
+                          className="flex flex-col text-left hover:opacity-95 transition-opacity cursor-pointer"
+                        >
+                          {cardBody}
+                        </button>
+                        {deleteButton}
+                      </div>
                     );
                   }
 
                   return (
-                    <Link
-                      href={
-                        item.tab === "saved"
-                          ? `/saved/watch?clip=${item.id}`
-                          : cleanUsername
-                            ? `/creator/${cleanUsername}/watch?clip=${item.id}`
-                            : `/feed?clip=${item.id}`
-                      }
+                    <div
                       key={`${item.tab}-${item.id}`}
-                      className="bg-surface-container-lowest rounded-xl overflow-hidden shadow-2xs flex flex-col hover:opacity-95 transition-opacity"
+                      className="relative bg-surface-container-lowest rounded-xl overflow-hidden shadow-2xs flex flex-col"
                     >
-                      {cardBody}
-                    </Link>
+                      <Link
+                        href={
+                          item.tab === "saved"
+                            ? `/saved/watch?clip=${item.id}`
+                            : cleanUsername
+                              ? `/creator/${cleanUsername}/watch?clip=${item.id}`
+                              : `/feed?clip=${item.id}`
+                        }
+                        className="flex flex-col hover:opacity-95 transition-opacity"
+                      >
+                        {cardBody}
+                      </Link>
+                      {deleteButton}
+                    </div>
                   );
                 })}
               </div>
@@ -1622,6 +1714,90 @@ export function ProfileView() {
       )}
 
       {/* Logout Confirmation Modal */}
+      {clipPendingDelete && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-clip-title"
+          className="fixed inset-0 z-50 flex items-center justify-center px-4"
+        >
+          <div
+            onClick={() => {
+              if (!deleteClipMutation.isPending) setClipPendingDelete(null);
+            }}
+            className="fixed inset-0 bg-black/70 backdrop-blur-xs transition-opacity"
+          />
+          <div className="relative bg-surface-container-lowest rounded-2xl w-full max-w-sm p-6 shadow-xl z-10 flex flex-col items-center text-center gap-4 border border-surface-container-high/60">
+            <div className="w-12 h-12 rounded-full bg-error-container text-on-error-container flex items-center justify-center shadow-2xs">
+              <MaterialIcon name="delete" className="text-2xl" />
+            </div>
+
+            <div className="flex flex-col gap-1">
+              <h3
+                id="delete-clip-title"
+                className="text-lg leading-6 font-bold text-on-surface"
+              >
+                Remove this post?
+              </h3>
+              <p className="text-xs leading-4.5 text-on-surface-variant">
+                &ldquo;{clipPendingDelete.title}&rdquo; will be taken down
+                straight away and will no longer appear anywhere on Barakah.
+                You can restore it within 30 days if you change your mind.
+              </p>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-center gap-2 w-full pt-1">
+              <button
+                type="button"
+                disabled={deleteClipMutation.isPending}
+                onClick={() => setClipPendingDelete(null)}
+                className="w-full sm:flex-1 min-h-12 py-2.5 px-4 rounded-full bg-surface-container-low text-on-surface text-xs leading-4 font-semibold hover:bg-surface-container transition-colors cursor-pointer disabled:opacity-60"
+              >
+                Keep It
+              </button>
+              <button
+                type="button"
+                disabled={deleteClipMutation.isPending}
+                onClick={() => deleteClipMutation.mutate(clipPendingDelete.id)}
+                className="w-full sm:flex-1 min-h-12 py-2.5 px-4 rounded-full bg-error text-on-error text-xs leading-4 font-semibold hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-60"
+              >
+                {deleteClipMutation.isPending ? "Removing..." : "Remove Post"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {recentlyDeleted && (
+        <div
+          role="status"
+          className="fixed bottom-24 inset-x-0 z-50 px-4 flex justify-center pointer-events-none"
+        >
+          <div className="pointer-events-auto w-full max-w-sm bg-surface-container-highest border border-surface-container-high/60 rounded-2xl shadow-xl px-4 py-3 flex items-center gap-3">
+            <p className="flex-1 text-xs leading-4 text-on-surface font-medium truncate">
+              Post removed
+            </p>
+            <button
+              type="button"
+              disabled={restoreClipMutation.isPending}
+              onClick={() => restoreClipMutation.mutate(recentlyDeleted.id)}
+              className="min-h-12 px-3 rounded-full text-primary-dark text-xs font-semibold flex items-center gap-1 hover:bg-surface-container transition-colors cursor-pointer disabled:opacity-60"
+            >
+              <MaterialIcon name="undo" className="text-base" />
+              {restoreClipMutation.isPending ? "Restoring..." : "Undo"}
+            </button>
+            <button
+              type="button"
+              aria-label="Dismiss"
+              onClick={() => setRecentlyDeleted(null)}
+              className="w-12 h-12 flex items-center justify-center rounded-full text-on-surface-variant hover:bg-surface-container transition-colors cursor-pointer"
+            >
+              <MaterialIcon name="close" className="text-base" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {showLogoutConfirmModal && (
         <div
           role="dialog"

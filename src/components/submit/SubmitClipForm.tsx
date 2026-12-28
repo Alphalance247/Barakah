@@ -351,24 +351,43 @@ export function SubmitClipForm() {
         : itemsWithFiles.slice(0, 10);
 
       const uploadIds: string[] = [];
-      for (let i = 0; i < filesToUpload.length; i += 1) {
-        const current = filesToUpload[i];
-        setUploadProgressNote(
-          filesToUpload.length > 1
-            ? `Uploading file ${i + 1} of ${filesToUpload.length}...`
-            : "Uploading media securely..."
-        );
-        const formData = new FormData();
-        formData.append("file", current.file!);
-        const uploaded = await apiRequest<{
-          upload_id: string;
-          media_type: "image" | "video";
-        }>("/content/upload-media", {
-          method: "POST",
-          data: formData,
-          timeout: 120000,
-        });
-        uploadIds.push(uploaded.upload_id);
+      try {
+        for (let i = 0; i < filesToUpload.length; i += 1) {
+          const current = filesToUpload[i];
+          setUploadProgressNote(
+            filesToUpload.length > 1
+              ? `Uploading file ${i + 1} of ${filesToUpload.length}...`
+              : "Uploading media securely..."
+          );
+          const formData = new FormData();
+          formData.append("file", current.file!);
+          const uploaded = await apiRequest<{
+            upload_id: string;
+            media_type: "image" | "video";
+          }>("/content/upload-media", {
+            method: "POST",
+            data: formData,
+            timeout: 120000,
+          });
+          uploadIds.push(uploaded.upload_id);
+        }
+      } catch (uploadError) {
+        // Hand back whatever already made it into quarantine. Without this, a
+        // carousel that failed on its last image left the earlier files behind
+        // as orphans that still counted against the daily file ceiling, so each
+        // retry started from a worse position than the one before.
+        if (uploadIds.length > 0) {
+          try {
+            await apiRequest("/content/discard-uploads", {
+              method: "POST",
+              data: { upload_ids: uploadIds },
+            });
+          } catch {
+            // Best effort only: the server-side purge job is the backstop, and
+            // the original upload failure is what the person needs to hear.
+          }
+        }
+        throw uploadError;
       }
 
       setUploadProgressNote("Starting safety and guideline checks...");
