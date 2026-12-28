@@ -31,13 +31,12 @@ async function fetchSupportedImageDataUri(
 
   try {
     const res = await fetch(clean, {
-      signal: AbortSignal.timeout(2500),
+      signal: AbortSignal.timeout(4500),
       next: { revalidate: 3600 },
     });
     if (!res.ok) return null;
 
     const ct = (res.headers.get("content-type") || "").toLowerCase();
-    // Satori / next/og renders JPEG, PNG, and GIF reliably (WebP is not natively decoded)
     let mime = "";
     if (ct.includes("image/jpeg") || ct.includes("image/jpg")) {
       mime = "image/jpeg";
@@ -50,7 +49,7 @@ async function fetchSupportedImageDataUri(
     }
 
     const arrayBuffer = await res.arrayBuffer();
-    if (arrayBuffer.byteLength === 0 || arrayBuffer.byteLength > 4_000_000) {
+    if (arrayBuffer.byteLength === 0 || arrayBuffer.byteLength > 4_500_000) {
       return null;
     }
     const base64 = Buffer.from(arrayBuffer).toString("base64");
@@ -98,302 +97,44 @@ export async function GET(
     clip?.media_type === "VIDEO" ? clip.duration_label || "1:00" : "Photo";
   const isVideo = !clip || clip.media_type === "VIDEO";
 
-  const image = new ImageResponse(
-    (
-      <div
-        style={{
-          width: "100%",
-          height: "100%",
-          display: "flex",
-          flexDirection: "row",
-          justifyContent: "space-between",
-          alignItems: "stretch",
-          padding: "44px 52px",
-          background:
-            "linear-gradient(135deg, #07221C 0%, #0F5C4D 56%, #0A3C32 100%)",
-          color: "#FAF6EC",
-          fontFamily: "system-ui, -apple-system, Segoe UI, Roboto, sans-serif",
-          position: "relative",
-        }}
-      >
-        {/* Subtle Gold Top Accent */}
+  // Primary layout: Full-bleed showcase of the actual Reel frame / Photo (Instagram/WhatsApp style)
+  if (posterDataUri) {
+    const mediaImage = new ImageResponse(
+      (
         <div
           style={{
-            position: "absolute",
-            top: 0,
-            left: 0,
-            right: 0,
-            height: "7px",
-            background: "linear-gradient(90deg, #D4A843 0%, #4FB596 100%)",
-            display: "flex",
-          }}
-        />
-
-        {/* Left Column: Brand + Topic + Title + Caption + Creator */}
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            justifyContent: "space-between",
-            width: "650px",
-            paddingRight: "28px",
-          }}
-        >
-          {/* Top Brand + Topic Row */}
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
-              {logoSrc ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={logoSrc}
-                  alt="Barakah"
-                  width={52}
-                  height={52}
-                  style={{ borderRadius: "14px" }}
-                />
-              ) : (
-                <div
-                  style={{
-                    width: "52px",
-                    height: "52px",
-                    borderRadius: "14px",
-                    background: "#FAF6EC",
-                    color: "#0F5C4D",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    fontSize: "28px",
-                    fontWeight: 700,
-                  }}
-                >
-                  B
-                </div>
-              )}
-              <div style={{ display: "flex", flexDirection: "column" }}>
-                <span
-                  style={{
-                    fontSize: "28px",
-                    fontWeight: 700,
-                    color: "#FAF6EC",
-                    letterSpacing: "-0.01em",
-                  }}
-                >
-                  Barakah
-                </span>
-                <span
-                  style={{
-                    fontSize: "15px",
-                    color: "#A9D5C6",
-                    fontWeight: 500,
-                  }}
-                >
-                  barakah-i.vercel.app
-                </span>
-              </div>
-            </div>
-
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                padding: "8px 18px",
-                borderRadius: "999px",
-                background: "rgba(250, 246, 236, 0.14)",
-                border: "1px solid rgba(171, 240, 220, 0.32)",
-                color: "#ABF0DC",
-                fontSize: "18px",
-                fontWeight: 600,
-              }}
-            >
-              {clampText(topic, 24)}
-            </div>
-          </div>
-
-          {/* Center Title + Caption */}
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              gap: "16px",
-              marginTop: "12px",
-              marginBottom: "12px",
-            }}
-          >
-            <div
-              style={{
-                fontSize: "46px",
-                fontWeight: 700,
-                lineHeight: 1.15,
-                color: "#FFFFFF",
-                letterSpacing: "-0.02em",
-              }}
-            >
-              {title}
-            </div>
-            <div
-              style={{
-                fontSize: "23px",
-                lineHeight: 1.42,
-                color: "#D3EBE2",
-                fontWeight: 400,
-              }}
-            >
-              {caption}
-            </div>
-          </div>
-
-          {/* Bottom Creator Attribution */}
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              borderTop: "1px solid rgba(255, 255, 255, 0.16)",
-              paddingTop: "20px",
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-              <div
-                style={{
-                  width: "44px",
-                  height: "44px",
-                  borderRadius: "999px",
-                  background: "rgba(226, 190, 98, 0.2)",
-                  border: "2px solid #E2BE62",
-                  color: "#FAF6EC",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  fontSize: "20px",
-                  fontWeight: 700,
-                }}
-              >
-                {scholar.charAt(0).toUpperCase() || "B"}
-              </div>
-              <div style={{ display: "flex", flexDirection: "column" }}>
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    gap: "8px",
-                    fontSize: "22px",
-                    fontWeight: 700,
-                    color: "#FFFFFF",
-                  }}
-                >
-                  <span>{clampText(scholar, 32)}</span>
-                  <span
-                    style={{
-                      width: "22px",
-                      height: "22px",
-                      borderRadius: "999px",
-                      background: "#E2BE62",
-                      color: "#1B2A26",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      fontSize: "14px",
-                      fontWeight: 700,
-                    }}
-                  >
-                    ✓
-                  </span>
-                </div>
-                <span style={{ fontSize: "16px", color: "#A9D5C6" }}>
-                  Verified Islamic Reflection
-                </span>
-              </div>
-            </div>
-
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "8px",
-                padding: "10px 20px",
-                borderRadius: "999px",
-                background: "#E2BE62",
-                color: "#14211C",
-                fontSize: "18px",
-                fontWeight: 700,
-              }}
-            >
-              <span>{isVideo ? "▶ Watch" : "View"}</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Right Column: Portrait Clip Preview Card (Instagram/WhatsApp-style) */}
-        <div
-          style={{
-            width: "420px",
+            width: "100%",
             height: "100%",
-            borderRadius: "28px",
-            overflow: "hidden",
             position: "relative",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            background:
-              "linear-gradient(160deg, #0D3D33 0%, #071F19 65%, #123D32 100%)",
-            border: "2px solid rgba(226, 190, 98, 0.35)",
-            boxShadow: "0 20px 44px rgba(0, 0, 0, 0.36)",
+            background: "#071C17",
+            overflow: "hidden",
+            fontFamily:
+              "system-ui, -apple-system, Segoe UI, Roboto, sans-serif",
           }}
         >
-          {posterDataUri ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={posterDataUri}
-              alt={title}
-              width={420}
-              height={542}
-              style={{
-                width: "100%",
-                height: "100%",
-                objectFit: "cover",
-              }}
-            />
-          ) : (
-            <div
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: "18px",
-                padding: "32px",
-                textAlign: "center",
-              }}
-            >
-              {logoSrc && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={logoSrc}
-                  alt="Barakah"
-                  width={108}
-                  height={108}
-                  style={{ borderRadius: "26px" }}
-                />
-              )}
-              <span
-                style={{
-                  fontSize: "22px",
-                  fontWeight: 600,
-                  color: "#FAF6EC",
-                }}
-              >
-                Scroll with benefit
-              </span>
-            </div>
-          )}
+          {/* Ambient full-bleed background frame (fills side margins for portrait 9:16 reels) */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={posterDataUri}
+            alt=""
+            width={WIDTH}
+            height={HEIGHT}
+            style={{
+              position: "absolute",
+              top: 0,
+              left: 0,
+              width: "100%",
+              height: "100%",
+              objectFit: "cover",
+              opacity: 0.34,
+              transform: "scale(1.08)",
+            }}
+          />
 
-          {/* Subtle bottom gradient for duration legibility */}
+          {/* Soft dark emerald radial/linear vignette so the main frame pops crisply */}
           <div
             style={{
               position: "absolute",
@@ -402,53 +143,291 @@ export async function GET(
               bottom: 0,
               left: 0,
               background:
-                "linear-gradient(180deg, rgba(0,0,0,0.08) 0%, rgba(0,0,0,0.02) 55%, rgba(0,0,0,0.58) 100%)",
+                "linear-gradient(180deg, rgba(7,28,23,0.42) 0%, rgba(7,28,23,0.22) 50%, rgba(7,28,23,0.72) 100%)",
               display: "flex",
             }}
           />
 
-          {/* Centered Play Indicator for Video Clips */}
+          {/* Main uncropped Reel frame or Photo centered cleanly */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={posterDataUri}
+            alt={title}
+            width={WIDTH}
+            height={HEIGHT}
+            style={{
+              position: "relative",
+              width: "100%",
+              height: "100%",
+              objectFit: "contain",
+            }}
+          />
+
+          {/* Subtle bottom gradient for badge legibility */}
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: "160px",
+              background:
+                "linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.68) 100%)",
+              display: "flex",
+            }}
+          />
+
+          {/* Top-Right Compact Barakah Brand Badge */}
+          <div
+            style={{
+              position: "absolute",
+              top: "26px",
+              right: "28px",
+              display: "flex",
+              alignItems: "center",
+              gap: "10px",
+              padding: "8px 16px 8px 10px",
+              borderRadius: "999px",
+              background: "rgba(10, 32, 27, 0.78)",
+              border: "1px solid rgba(255, 255, 255, 0.22)",
+            }}
+          >
+            {logoSrc && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={logoSrc}
+                alt="Barakah"
+                width={32}
+                height={32}
+                style={{ borderRadius: "8px" }}
+              />
+            )}
+            <span
+              style={{
+                fontSize: "20px",
+                fontWeight: 700,
+                color: "#FAF6EC",
+                letterSpacing: "-0.01em",
+              }}
+            >
+              Barakah
+            </span>
+          </div>
+
+          {/* Centered Translucent Play Circle (for Video Reels only) */}
           {isVideo && (
             <div
               style={{
                 position: "absolute",
-                width: "84px",
-                height: "84px",
+                width: "110px",
+                height: "110px",
                 borderRadius: "999px",
-                background: "rgba(12, 21, 18, 0.62)",
-                border: "2px solid rgba(255, 255, 255, 0.72)",
+                background: "rgba(12, 21, 18, 0.56)",
+                border: "3px solid rgba(255, 255, 255, 0.85)",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
                 color: "#FFFFFF",
-                fontSize: "34px",
-                paddingLeft: "6px",
+                fontSize: "44px",
+                paddingLeft: "8px",
+                boxShadow: "0 12px 32px rgba(0,0,0,0.4)",
               }}
             >
               ▶
             </div>
           )}
 
-          {/* Duration / Media Pill (bottom-left like WhatsApp/Instagram reel preview) */}
+          {/* Bottom-Left Duration + Topic Pills (like Instagram/WhatsApp reel preview) */}
           <div
             style={{
               position: "absolute",
-              bottom: "20px",
-              left: "20px",
+              bottom: "26px",
+              left: "28px",
+              display: "flex",
+              alignItems: "center",
+              gap: "12px",
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "8px",
+                padding: "9px 16px",
+                borderRadius: "14px",
+                background: "rgba(10, 22, 19, 0.82)",
+                border: "1px solid rgba(255, 255, 255, 0.2)",
+                color: "#FFFFFF",
+                fontSize: "22px",
+                fontWeight: 700,
+              }}
+            >
+              <span style={{ color: "#E2BE62" }}>{isVideo ? "▶" : "▣"}</span>
+              <span>{durationLabel}</span>
+            </div>
+
+            {topic && (
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  padding: "9px 18px",
+                  borderRadius: "14px",
+                  background: "rgba(15, 92, 77, 0.86)",
+                  border: "1px solid rgba(171, 240, 220, 0.35)",
+                  color: "#FAF6EC",
+                  fontSize: "20px",
+                  fontWeight: 600,
+                }}
+              >
+                {clampText(topic, 28)}
+              </div>
+            )}
+          </div>
+        </div>
+      ),
+      {
+        width: WIDTH,
+        height: HEIGHT,
+      }
+    );
+
+    mediaImage.headers.set(
+      "Cache-Control",
+      "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800"
+    );
+    return mediaImage;
+  }
+
+  // Fallback layout: Branded reflection card only if no frame/image is reachable
+  const fallbackImage = new ImageResponse(
+    (
+      <div
+        style={{
+          width: "100%",
+          height: "100%",
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "space-between",
+          padding: "52px 64px",
+          background:
+            "linear-gradient(135deg, #07221C 0%, #0F5C4D 56%, #0A3C32 100%)",
+          color: "#FAF6EC",
+          fontFamily: "system-ui, -apple-system, Segoe UI, Roboto, sans-serif",
+          position: "relative",
+        }}
+      >
+        <div
+          style={{
+            position: "absolute",
+            top: 0,
+            left: 0,
+            right: 0,
+            height: "8px",
+            background: "linear-gradient(90deg, #D4A843 0%, #4FB596 100%)",
+            display: "flex",
+          }}
+        />
+
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
+            {logoSrc && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={logoSrc}
+                alt="Barakah"
+                width={56}
+                height={56}
+                style={{ borderRadius: "14px" }}
+              />
+            )}
+            <span style={{ fontSize: "32px", fontWeight: 700, color: "#FAF6EC" }}>
+              Barakah
+            </span>
+          </div>
+          <div
+            style={{
+              display: "flex",
+              padding: "10px 20px",
+              borderRadius: "999px",
+              background: "rgba(250, 246, 236, 0.14)",
+              border: "1px solid rgba(171, 240, 220, 0.32)",
+              color: "#ABF0DC",
+              fontSize: "20px",
+              fontWeight: 600,
+            }}
+          >
+            {clampText(topic, 26)}
+          </div>
+        </div>
+
+        <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
+          <div
+            style={{
+              fontSize: "52px",
+              fontWeight: 700,
+              lineHeight: 1.14,
+              color: "#FFFFFF",
+            }}
+          >
+            {title}
+          </div>
+          <div style={{ fontSize: "26px", lineHeight: 1.4, color: "#D3EBE2" }}>
+            {caption}
+          </div>
+        </div>
+
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            borderTop: "1px solid rgba(255, 255, 255, 0.18)",
+            paddingTop: "22px",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+            <span style={{ fontSize: "24px", fontWeight: 700, color: "#FFFFFF" }}>
+              {clampText(scholar, 36)}
+            </span>
+            <span
+              style={{
+                width: "24px",
+                height: "24px",
+                borderRadius: "999px",
+                background: "#E2BE62",
+                color: "#14211C",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: "15px",
+                fontWeight: 700,
+              }}
+            >
+              ✓
+            </span>
+          </div>
+
+          <div
+            style={{
               display: "flex",
               alignItems: "center",
               gap: "8px",
-              padding: "8px 14px",
-              borderRadius: "12px",
-              background: "rgba(12, 21, 18, 0.78)",
-              border: "1px solid rgba(255, 255, 255, 0.18)",
-              color: "#FFFFFF",
+              padding: "10px 22px",
+              borderRadius: "999px",
+              background: "#E2BE62",
+              color: "#14211C",
               fontSize: "20px",
               fontWeight: 700,
             }}
           >
-            <span style={{ color: "#E2BE62" }}>{isVideo ? "▶" : "▣"}</span>
-            <span>{durationLabel}</span>
+            <span>{isVideo ? `▶ ${durationLabel}` : "View on Barakah"}</span>
           </div>
         </div>
       </div>
@@ -459,9 +438,9 @@ export async function GET(
     }
   );
 
-  image.headers.set(
+  fallbackImage.headers.set(
     "Cache-Control",
-    "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800"
+    "public, max-age=300, s-maxage=600"
   );
-  return image;
+  return fallbackImage;
 }

@@ -59,6 +59,7 @@ export interface BackendFeedClip {
   cdn_video_src?: string;
   hls_url?: string;
   poster_url: string;
+  aspect_ratio?: string;
   scholar: string;
   scholar_slug: string;
   speaker_citation?: string;
@@ -303,7 +304,9 @@ export function SingleReelStage({
   const [showPlayBadge, setShowPlayBadge] = useState(false);
   const [autoplayMutedByBrowser, setAutoplayMutedByBrowser] = useState(false);
   const [isPortraitVideo, setIsPortraitVideo] = useState(true);
-  const [isManualFill, setIsManualFill] = useState(false);
+  const [manualFramingOverride, setManualFramingOverride] = useState<
+    "fill" | "fit" | null
+  >(null);
   const [actualDuration, setActualDuration] = useState<number>(
     Math.min(
       clip.duration_seconds || MAX_CLIP_DURATION_SECONDS,
@@ -1017,7 +1020,17 @@ export function SingleReelStage({
     return `${parts[0]} ${parts[1].charAt(0).toUpperCase()}.`;
   })();
 
-  const shouldCoverFill = isPortraitVideo || isManualFill;
+  const normalizedAspect = (clip.aspect_ratio || "").trim().toLowerCase();
+  const defaultCoverFill =
+    normalizedAspect === "fill"
+      ? true
+      : normalizedAspect === "fit" || normalizedAspect === "1:1"
+        ? false
+        : isPortraitVideo;
+  const shouldCoverFill =
+    manualFramingOverride !== null
+      ? manualFramingOverride === "fill"
+      : defaultCoverFill;
 
   return (
     <div
@@ -1154,25 +1167,26 @@ export function SingleReelStage({
         </div>
       )}
 
-      {/* Optional Fill / Fit Toggle for Landscape & Square Clips */}
-      {!isPortraitVideo && isVideoFrameReady && (
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            setIsManualFill((prev) => !prev);
-          }}
-          aria-label={isManualFill ? "Fit full video" : "Fill screen"}
-          title={isManualFill ? "Fit full video" : "Fill screen"}
-          className="absolute top-14 right-3 z-30 h-8 px-2.5 rounded-full bg-black/50 backdrop-blur-md border border-white/15 text-white/90 text-[11px] font-medium flex items-center gap-1 active:scale-95 transition-all cursor-pointer"
-        >
-          <MaterialIcon
-            name={isManualFill ? "close_fullscreen" : "open_in_full"}
-            className="text-sm"
-          />
-          <span>{isManualFill ? "Fit" : "Fill"}</span>
-        </button>
-      )}
+      {/* Optional Fill / Fit Toggle for Landscape, Square, or Fit-framed Clips */}
+      {(!isPortraitVideo || normalizedAspect === "fit" || normalizedAspect === "1:1") &&
+        isVideoFrameReady && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setManualFramingOverride(shouldCoverFill ? "fit" : "fill");
+            }}
+            aria-label={shouldCoverFill ? "Fit full video" : "Fill screen"}
+            title={shouldCoverFill ? "Fit full video" : "Fill screen"}
+            className="absolute top-14 right-3 z-30 h-8 px-2.5 rounded-full bg-black/50 backdrop-blur-md border border-white/15 text-white/90 text-[11px] font-medium flex items-center gap-1 active:scale-95 transition-all cursor-pointer"
+          >
+            <MaterialIcon
+              name={shouldCoverFill ? "close_fullscreen" : "open_in_full"}
+              className="text-sm"
+            />
+            <span>{shouldCoverFill ? "Fit" : "Fill"}</span>
+          </button>
+        )}
 
       {streamState !== "ready" && (
         <VideoStreamStatusOverlay
@@ -1637,7 +1651,7 @@ export function SingleReelStage({
                 creatorName: clip.scholar,
                 previewImageUrl: clip.poster_url
                   ? resolveCdnMediaUrl(clip.poster_url)
-                  : undefined,
+                  : `/api/og/clip/${encodeURIComponent(clip.id)}?v=2`,
                 kind: /\.(jpe?g|png|webp|gif|avif)(\?|$)/i.test(resolvedVideoSrc)
                   ? "image"
                   : "video",

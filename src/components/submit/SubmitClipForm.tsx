@@ -362,7 +362,7 @@ export function SubmitClipForm() {
         method: "POST",
         data: {
           format: resolvedFormat,
-          aspect_ratio: isSquareRatio ? "1:1" : "9:16",
+          aspect_ratio: isSquareRatio ? "fit" : "fill",
           caption: caption.trim() || activeItem?.name || "Beneficial reminder",
           upload_ids: uploadIds,
           topics,
@@ -518,7 +518,7 @@ export function SubmitClipForm() {
               }`}
             >
               {activeItem ? (
-                <div className="w-full h-full relative flex items-center justify-center bg-black">
+                <div className="w-full h-full relative bg-[#08100D] overflow-hidden">
                   {activeItem.mediaType === "video" ? (
                     <video
                       ref={previewVideoRef}
@@ -537,7 +537,7 @@ export function SubmitClipForm() {
                           e.currentTarget.currentTime = 0;
                         }
                       }}
-                      className={`w-full h-full cursor-pointer transition-all duration-200 ${
+                      className={`absolute inset-0 w-full h-full cursor-pointer transition-all duration-200 ${
                         isSquareRatio ? "object-contain" : "object-cover"
                       }`}
                     />
@@ -546,7 +546,7 @@ export function SubmitClipForm() {
                     <img
                       src={activeItem.url}
                       alt={activeItem.name}
-                      className={`w-full h-full transition-all duration-200 ${
+                      className={`absolute inset-0 w-full h-full transition-all duration-200 ${
                         isSquareRatio ? "object-contain" : "object-cover"
                       }`}
                     />
@@ -556,9 +556,10 @@ export function SubmitClipForm() {
                   <div className="absolute inset-0 bg-linear-to-t from-black/70 via-transparent to-black/35 pointer-events-none" />
 
                   {/* Live Media HUD: Top controls */}
-                  <div className="absolute top-3 inset-x-3 flex items-center justify-between gap-2 pointer-events-auto">
+                  <div className="absolute top-3 inset-x-3 z-20 flex items-center justify-between gap-2 pointer-events-auto">
                     <button
-                      aria-label="Toggle ratio"
+                      aria-label={isSquareRatio ? "Switch to Fill framing" : "Switch to Fit framing"}
+                      title={isSquareRatio ? "Currently Fit (full video visible) — tap for Fill" : "Currently Fill (edge-to-edge) — tap for Fit"}
                       onClick={() => setIsSquareRatio((prev) => !prev)}
                       className="h-9 px-3 rounded-full bg-black/55 backdrop-blur-md border border-white/15 text-white flex items-center gap-1.5 active:scale-95 transition-transform cursor-pointer"
                       type="button"
@@ -583,54 +584,41 @@ export function SubmitClipForm() {
                       </button>
 
                       {activeItem.mediaType === "video" && (
-                        <>
-                          <button
-                            aria-label="Mute preview"
-                            onClick={() => setIsMuted((prev) => !prev)}
-                            className="w-9 h-9 rounded-full bg-black/55 backdrop-blur-md border border-white/15 text-white flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
-                            type="button"
-                          >
-                            <MaterialIcon
-                              name={isMuted ? "volume_off" : "volume_up"}
-                              className="text-lg"
-                            />
-                          </button>
-
-                          <button
-                            aria-label="Play or pause preview"
-                            onClick={handleToggleVideoPlay}
-                            className="w-9 h-9 rounded-full bg-black/55 backdrop-blur-md border border-white/15 text-white flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
-                            type="button"
-                          >
-                            <MaterialIcon
-                              name={isPlaying ? "pause" : "play_arrow"}
-                              className="text-lg"
-                              style={{ fontVariationSettings: "'FILL' 1" }}
-                            />
-                          </button>
-                        </>
+                        <button
+                          aria-label={isMuted ? "Unmute preview" : "Mute preview"}
+                          onClick={() => setIsMuted((prev) => !prev)}
+                          className="w-9 h-9 rounded-full bg-black/55 backdrop-blur-md border border-white/15 text-white flex items-center justify-center active:scale-95 transition-transform cursor-pointer"
+                          type="button"
+                        >
+                          <MaterialIcon
+                            name={isMuted ? "volume_off" : "volume_up"}
+                            className="text-lg"
+                          />
+                        </button>
                       )}
                     </div>
                   </div>
 
-                  {/* Center Play Overlay for Video when paused */}
+                  {/* Centered Play Overlay for Video when paused (absolute so it never shifts the video) */}
                   {activeItem.mediaType === "video" && !isPlaying && (
-                    <button
-                      aria-label="Play video"
-                      onClick={handleToggleVideoPlay}
-                      className="w-14 h-14 rounded-full bg-black/55 backdrop-blur-md border border-white/20 flex items-center justify-center shadow-lg hover:scale-105 transition-transform cursor-pointer"
-                      type="button"
-                    >
-                      <MaterialIcon
-                        name="play_arrow"
-                        className="text-white text-3xl ml-0.5"
-                        style={{ fontVariationSettings: "'FILL' 1" }}
-                      />
-                    </button>
+                    <div className="absolute inset-0 z-10 flex items-center justify-center pointer-events-none">
+                      <button
+                        aria-label="Play video"
+                        onClick={handleToggleVideoPlay}
+                        className="pointer-events-auto w-14 h-14 rounded-full bg-black/55 backdrop-blur-md border border-white/25 flex items-center justify-center shadow-lg hover:scale-105 active:scale-95 transition-transform cursor-pointer"
+                        type="button"
+                      >
+                        <MaterialIcon
+                          name="play_arrow"
+                          className="text-white text-3xl ml-0.5"
+                          style={{ fontVariationSettings: "'FILL' 1" }}
+                        />
+                      </button>
+                    </div>
                   )}
 
                   {/* Bottom Pinned Media Info Pill */}
-                  <div className="absolute bottom-3 inset-x-3 flex items-center justify-between gap-2">
+                  <div className="absolute bottom-3 inset-x-3 z-20 flex items-center justify-between gap-2 pointer-events-none">
                     <div className="flex items-center gap-1.5 bg-black/60 backdrop-blur-md border border-white/15 px-3 py-1.5 rounded-full max-w-[82%]">
                       <span className="w-1.5 h-1.5 rounded-full bg-secondary-container shrink-0" />
                       <span className="text-xs leading-4 text-white font-medium truncate">

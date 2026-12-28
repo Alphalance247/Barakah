@@ -89,7 +89,7 @@ export async function fetchClipSharePreview(
       {
         headers: { Accept: "application/json" },
         next: { revalidate: 300 },
-        signal: AbortSignal.timeout(3500),
+        signal: AbortSignal.timeout(8000),
       }
     );
     if (!res.ok) return null;
@@ -199,7 +199,7 @@ export async function buildClipMetadata(clipId: string): Promise<Metadata> {
       : captionSnippet;
 
   const canonicalUrl = `${siteUrl}/clip/${encodeURIComponent(clip.id)}`;
-  const ogImageUrl = `${siteUrl}/api/og/clip/${encodeURIComponent(clip.id)}`;
+  const ogImageUrl = `${siteUrl}/api/og/clip/${encodeURIComponent(clip.id)}?v=2`;
 
   return {
     title: `${clipTitle} | Barakah`,
@@ -251,7 +251,7 @@ export async function buildCreatorMetadata(
     160
   );
   const canonicalUrl = `${siteUrl}/creator/${encodeURIComponent(creator.username)}`;
-  const ogImageUrl = `${siteUrl}/opengraph-image`;
+  const ogImageUrl = `${siteUrl}/api/og/creator/${encodeURIComponent(creator.username)}?v=2`;
 
   return {
     title: `${creator.name} (@${creator.username}) | Barakah`,
