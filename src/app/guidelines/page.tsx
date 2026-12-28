@@ -18,10 +18,10 @@ const GUIDELINES: GuidelineRule[] = [
   },
   {
     id: "music",
-    title: "No Background Music or Instruments",
+    title: "No Songs or Prominent Musical Instruments",
     summary:
-      "To keep Barakah calm and welcoming for all Muslims, we do not allow instrumental background music or songs.",
-    tip: "Use natural voice, Quran recitation, or vocal-only nasheeds with no instruments.",
+      "To keep Barakah calm and welcoming for all Muslims, we do not allow songs or prominent instrumental music tracks.",
+    tip: "Natural voice, Quran recitation, vocal nasheeds, soft vocal humming, and gentle ambient background sounds are all welcome.",
   },
   {
     id: "immodest",
@@ -88,10 +88,10 @@ const GUIDELINES: GuidelineRule[] = [
   },
   {
     id: "spam",
-    title: "No Spam, Scams, or Unsolicited Links",
+    title: "No Commercial Ads, Scams, or Spam",
     summary:
-      "Captions and clips should not be used for spam, clickbait, unsolicited phone numbers, or suspicious links.",
-    tip: "Remove external links or phone numbers from your caption and share genuine beneficial content.",
+      "Clips and captions should focus on beneficial Islamic content rather than commercial advertisements, scams, or unsolicited sales links.",
+    tip: "Normal Islamic creator handles, channel watermarks, and reminders to share are completely fine — just avoid commercial sales links or phone numbers.",
   },
   {
     id: "duplicate_rejected",
