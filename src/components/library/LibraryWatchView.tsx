@@ -3,7 +3,7 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { SingleReelStage, type BackendFeedClip } from "@/components/feed";
 import { useSingleStepReelWheel } from "@/hooks/useSingleStepReelWheel";
 import { CommentsSheet } from "@/components/comments";
@@ -24,6 +24,9 @@ export interface LibraryWatchApiResponse {
   back_href: string;
   total_count: number;
   initial_index: number;
+  cursor: number;
+  next_cursor: number | null;
+  has_more: boolean;
   clips: BackendFeedClip[];
 }
 
@@ -64,7 +67,7 @@ export function LibraryWatchView({
     router.push("/auth?mode=login&next=/library");
   }, [router]);
 
-  const watchQuery = useQuery<LibraryWatchApiResponse>({
+  const watchQuery = useInfiniteQuery<LibraryWatchApiResponse>({
     queryKey: [
       "library-watch",
       focusClipId || "",
@@ -74,7 +77,8 @@ export function LibraryWatchView({
       sortBy,
       searchQuery,
     ],
-    queryFn: () =>
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) =>
       apiRequest<LibraryWatchApiResponse>("/library/watch", {
         method: "GET",
         params: {
@@ -84,23 +88,29 @@ export function LibraryWatchView({
           category: category !== "all" ? category : undefined,
           sort_by: sortBy || undefined,
           q: searchQuery || undefined,
+          // No cursor on the first request so the server can centre the window
+          // on the focused clip; later pages continue from next_cursor.
+          cursor: pageParam ? (pageParam as number) : undefined,
         },
       }),
+    getNextPageParam: (lastPage) => lastPage.next_cursor ?? undefined,
   });
 
   useEffect(() => {
     hasAlignedScrollRef.current = false;
   }, [focusClipId, source, topic, category, sortBy, searchQuery]);
 
+  const firstPage = watchQuery.data?.pages[0];
+
   // Jump immediately to the exact Library clip the user tapped (`initial_index`) while preserving topic swipe order
   useEffect(() => {
-    const data = watchQuery.data;
-    if (!data || data.clips.length === 0 || hasAlignedScrollRef.current) return;
+    if (!firstPage || firstPage.clips.length === 0 || hasAlignedScrollRef.current)
+      return;
 
     hasAlignedScrollRef.current = true;
     const startIdx = Math.min(
-      Math.max(0, data.initial_index ?? 0),
-      data.clips.length - 1
+      Math.max(0, firstPage.initial_index ?? 0),
+      firstPage.clips.length - 1
     );
     setActiveClipIndex(startIdx);
 
@@ -115,13 +125,29 @@ export function LibraryWatchView({
         }
       });
     }
-  }, [watchQuery.data]);
+  }, [firstPage]);
 
-  const visibleClips = watchQuery.data?.clips ?? [];
-  const contextTitle = watchQuery.data?.context_title || "Library";
+  const visibleClips =
+    watchQuery.data?.pages.flatMap((page) => page.clips) ?? [];
+  const contextTitle = firstPage?.context_title || "Library";
   const backHref =
-    watchQuery.data?.back_href ||
+    firstPage?.back_href ||
     (source === "popular_page" ? "/library/popular" : "/library");
+
+  // Prefetch the next window within 3 clips of the end so swiping never stalls.
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = watchQuery;
+  useEffect(() => {
+    if (!hasNextPage || isFetchingNextPage) return;
+    if (activeClipIndex >= visibleClips.length - 3) {
+      fetchNextPage();
+    }
+  }, [
+    activeClipIndex,
+    visibleClips.length,
+    hasNextPage,
+    isFetchingNextPage,
+    fetchNextPage,
+  ]);
 
   useSingleStepReelWheel({
     scrollerRef,

@@ -3,7 +3,7 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { SingleReelStage, type BackendFeedClip } from "@/components/feed";
 import { useSingleStepReelWheel } from "@/hooks/useSingleStepReelWheel";
 import { CommentsSheet } from "@/components/comments";
@@ -26,6 +26,9 @@ export interface CreatorWatchApiResponse {
   back_href: string;
   total_count: number;
   initial_index: number;
+  cursor: number;
+  next_cursor: number | null;
+  has_more: boolean;
   clips: BackendFeedClip[];
 }
 
@@ -63,31 +66,38 @@ export function CreatorWatchView({
     router.push(`/auth?mode=login&next=/creator/${slug}`);
   }, [router, slug]);
 
-  const watchQuery = useQuery<CreatorWatchApiResponse>({
+  const watchQuery = useInfiniteQuery<CreatorWatchApiResponse>({
     queryKey: ["creator-watch", slug, focusClipId || "", tab, topic],
-    queryFn: () =>
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) =>
       apiRequest<CreatorWatchApiResponse>(`/profiles/creators/${slug}/watch`, {
         method: "GET",
         params: {
           focus_clip_id: focusClipId || undefined,
           tab: tab !== "all" ? tab : undefined,
           topic: topic || undefined,
+          // The first request has no cursor so the server can centre the
+          // window on the focused clip; later pages continue from next_cursor.
+          cursor: pageParam ? (pageParam as number) : undefined,
         },
       }),
+    getNextPageParam: (lastPage) => lastPage.next_cursor ?? undefined,
   });
 
   useEffect(() => {
     hasAlignedScrollRef.current = false;
   }, [slug, focusClipId, tab, topic]);
 
+  const firstPage = watchQuery.data?.pages[0];
+
   useEffect(() => {
-    const data = watchQuery.data;
-    if (!data || data.clips.length === 0 || hasAlignedScrollRef.current) return;
+    if (!firstPage || firstPage.clips.length === 0 || hasAlignedScrollRef.current)
+      return;
 
     hasAlignedScrollRef.current = true;
     const startIdx = Math.min(
-      Math.max(0, data.initial_index ?? 0),
-      data.clips.length - 1
+      Math.max(0, firstPage.initial_index ?? 0),
+      firstPage.clips.length - 1
     );
     setActiveClipIndex(startIdx);
 
@@ -102,11 +112,32 @@ export function CreatorWatchView({
         }
       });
     }
-  }, [watchQuery.data]);
+  }, [firstPage]);
 
-  const visibleClips = watchQuery.data?.clips ?? [];
-  const creatorHandle = watchQuery.data?.creator_handle || `@${slug}`;
-  const backHref = watchQuery.data?.back_href || `/creator/${slug}`;
+  const visibleClips =
+    watchQuery.data?.pages.flatMap((page) => page.clips) ?? [];
+  const creatorHandle = firstPage?.creator_handle || `@${slug}`;
+  const backHref = firstPage?.back_href || `/creator/${slug}`;
+
+  // Pull the next window once the viewer is within 3 clips of the end, so
+  // swiping never stalls waiting on a fetch.
+  const {
+    hasNextPage,
+    isFetchingNextPage,
+    fetchNextPage,
+  } = watchQuery;
+  useEffect(() => {
+    if (!hasNextPage || isFetchingNextPage) return;
+    if (activeClipIndex >= visibleClips.length - 3) {
+      fetchNextPage();
+    }
+  }, [
+    activeClipIndex,
+    visibleClips.length,
+    hasNextPage,
+    isFetchingNextPage,
+    fetchNextPage,
+  ]);
 
   useSingleStepReelWheel({
     scrollerRef,
