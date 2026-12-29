@@ -20,6 +20,7 @@ import {
 } from "@/components/common/UIStates";
 import { apiRequest, isUserAuthenticated } from "@/lib/apiClient";
 import { syncCreatorFollowInCaches } from "@/lib/followSync";
+import { subscribeDeviceToPush } from "@/lib/pushNotifications";
 
 export interface CreatorMediaItem {
   id: string;
@@ -494,7 +495,7 @@ export function PublicProfileView({ handle }: PublicProfileViewProps) {
 
                       <button
                         aria-label="Toggle upload reminders"
-                        onClick={() => {
+                        onClick={async () => {
                           if (!isUserAuthenticated()) {
                             router.push(
                               `/auth?mode=login&next=${encodeURIComponent(
@@ -507,11 +508,22 @@ export function PublicProfileView({ handle }: PublicProfileViewProps) {
                           setAlertsOn(nextAlerts);
                           if (nextAlerts) setIsFollowing(true);
                           followMutation.mutate("toggle_alerts");
-                          triggerToast(
-                            nextAlerts
-                              ? `Notifications enabled for ${creator.name}`
-                              : "Notifications muted"
-                          );
+                          if (nextAlerts) {
+                            const pushResult = await subscribeDeviceToPush();
+                            if (
+                              !pushResult.ok &&
+                              (pushResult.reason === "ios_install_required" ||
+                                pushResult.reason === "denied")
+                            ) {
+                              triggerToast(pushResult.message);
+                              return;
+                            }
+                            triggerToast(
+                              `Notifications enabled for ${creator.name}`
+                            );
+                          } else {
+                            triggerToast("Notifications muted");
+                          }
                         }}
                         className={`w-11 h-11 shrink-0 rounded-full bg-surface-container hover:text-primary-dark active:scale-95 transition-all flex items-center justify-center cursor-pointer ${
                           alertsOn ? "text-secondary" : "text-on-surface-variant"

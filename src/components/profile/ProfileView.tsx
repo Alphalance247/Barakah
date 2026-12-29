@@ -27,6 +27,10 @@ import {
   getCookieAuthUser,
   updateCookieAuthUser,
 } from "@/lib/apiClient";
+import {
+  subscribeDeviceToPush,
+  unsubscribeDeviceFromPush,
+} from "@/lib/pushNotifications";
 
 export interface ProfileMediaCard {
   id: string;
@@ -1289,7 +1293,7 @@ export function ProfileView() {
                 </div>
               </div>
 
-              {/* Notifications (persisted to backend + requests browser permission when enabled) */}
+              {/* Push Notifications (Web Push + VAPID subscription synced with backend) */}
               <div className="w-full flex items-center justify-between py-2 px-1">
                 <div className="flex items-center gap-2 min-w-0">
                   <div className="w-8 h-8 rounded-full bg-surface-container text-primary-dark flex items-center justify-center shrink-0">
@@ -1297,12 +1301,12 @@ export function ProfileView() {
                   </div>
                   <div className="flex flex-col min-w-0">
                     <span className="text-xs leading-4 text-on-surface font-medium">
-                      Daily Reminders
+                      Push Notifications
                     </span>
                     <span className="text-[12px] leading-4 text-on-surface-variant">
                       {notificationsEnabled
-                        ? "Fajr & Maghrib reminders enabled"
-                        : "Reminders paused"}
+                        ? "Uploads, creator alerts & replies"
+                        : "Notifications paused"}
                     </span>
                   </div>
                 </div>
@@ -1310,42 +1314,50 @@ export function ProfileView() {
                   type="button"
                   role="switch"
                   aria-checked={notificationsEnabled}
-                  aria-label="Toggle daily reflection reminders"
+                  aria-label="Toggle push notifications"
                   disabled={updateProfileMutation.isPending}
                   onClick={async () => {
                     const prev = notificationsEnabled;
                     const next = !prev;
-                    if (
-                      next &&
-                      typeof window !== "undefined" &&
-                      "Notification" in window &&
-                      Notification.permission === "default"
-                    ) {
-                      try {
-                        await Notification.requestPermission();
-                      } catch {
-                        // Persist server preference even if browser blocks prompt
+                    if (next) {
+                      const pushResult = await subscribeDeviceToPush();
+                      if (!pushResult.ok) {
+                        triggerToast(pushResult.message);
+                        return;
                       }
+                      setNotificationsEnabled(true);
+                      updateProfileMutation.mutate(
+                        { notifications_enabled: true },
+                        {
+                          onSuccess: () => {
+                            triggerToast("Push notifications enabled");
+                          },
+                          onError: () => {
+                            setNotificationsEnabled(prev);
+                            triggerToast(
+                              "Could not update notification preference"
+                            );
+                          },
+                        }
+                      );
+                    } else {
+                      setNotificationsEnabled(false);
+                      await unsubscribeDeviceFromPush();
+                      updateProfileMutation.mutate(
+                        { notifications_enabled: false },
+                        {
+                          onSuccess: () => {
+                            triggerToast("Push notifications paused");
+                          },
+                          onError: () => {
+                            setNotificationsEnabled(prev);
+                            triggerToast(
+                              "Could not update notification preference"
+                            );
+                          },
+                        }
+                      );
                     }
-                    setNotificationsEnabled(next);
-                    updateProfileMutation.mutate(
-                      { notifications_enabled: next },
-                      {
-                        onSuccess: () => {
-                          triggerToast(
-                            next
-                              ? "Daily reminders enabled"
-                              : "Daily reminders paused"
-                          );
-                        },
-                        onError: () => {
-                          setNotificationsEnabled(prev);
-                          triggerToast(
-                            "Could not update notification preference"
-                          );
-                        },
-                      }
-                    );
                   }}
                   className={`w-10 h-6 rounded-full p-0.5 transition-colors duration-200 flex items-center cursor-pointer disabled:opacity-60 ${
                     notificationsEnabled

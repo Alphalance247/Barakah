@@ -1,8 +1,8 @@
-// Minimal Barakah PWA Service Worker
-// Enables reliable cross-browser PWA installability and clean WebAPK updates
-// without caching authenticated API responses or video streams.
+// Barakah PWA Service Worker
+// Enables reliable cross-browser PWA installability, Web Push notifications,
+// and clean WebAPK updates without caching authenticated API responses or video streams.
 
-const SW_VERSION = "barakah-pwa-v3";
+const SW_VERSION = "barakah-pwa-v4";
 
 self.addEventListener("install", () => {
   self.skipWaiting();
@@ -20,6 +20,71 @@ self.addEventListener("activate", (event) => {
         )
       )
       .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener("push", (event) => {
+  let payload = {
+    title: "Barakah",
+    body: "You have a new reflection update.",
+    url: "/feed",
+    tag: "barakah-general",
+    icon: "/icons/icon-192.png?v=3",
+  };
+
+  if (event.data) {
+    try {
+      const parsed = event.data.json();
+      payload = { ...payload, ...parsed };
+    } catch {
+      const text = event.data.text();
+      if (text) payload.body = text;
+    }
+  }
+
+  event.waitUntil(
+    self.registration.showNotification(payload.title || "Barakah", {
+      body: payload.body || "",
+      icon: payload.icon || "/icons/icon-192.png?v=3",
+      badge: "/icons/icon-192.png?v=3",
+      tag: payload.tag || "barakah-general",
+      renotify: false,
+      data: {
+        url: payload.url || "/feed",
+      },
+    })
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const targetUrl =
+    (event.notification &&
+      event.notification.data &&
+      event.notification.data.url) ||
+    "/feed";
+
+  event.waitUntil(
+    self.clients
+      .matchAll({ type: "window", includeUncontrolled: true })
+      .then((clientList) => {
+        const absoluteTarget = new URL(targetUrl, self.location.origin).href;
+        for (const client of clientList) {
+          if (
+            client.url.startsWith(self.location.origin) &&
+            "focus" in client
+          ) {
+            if ("navigate" in client && client.url !== absoluteTarget) {
+              return client.navigate(absoluteTarget).then((c) => c?.focus());
+            }
+            return client.focus();
+          }
+        }
+        if (self.clients.openWindow) {
+          return self.clients.openWindow(absoluteTarget);
+        }
+        return undefined;
+      })
   );
 });
 
