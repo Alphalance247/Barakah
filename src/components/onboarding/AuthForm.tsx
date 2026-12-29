@@ -10,6 +10,7 @@ import {
   apiRequest,
   ApiClientError,
   clearAuthSession,
+  enableGuestSession,
   isUserAuthenticated,
   saveAuthSession,
   type AuthResponse,
@@ -116,10 +117,6 @@ export function AuthForm({ initialMode = "signup" }: AuthFormProps) {
 
         if (res.authenticated && res.user && res.user.is_email_verified !== false) {
           saveAuthSession(null, res.user);
-          if (!res.user.onboarding_completed) {
-            router.replace("/onboarding");
-            return;
-          }
           const rawNext =
             typeof window !== "undefined"
               ? new URLSearchParams(window.location.search).get("next")
@@ -241,19 +238,16 @@ export function AuthForm({ initialMode = "signup" }: AuthFormProps) {
           : null;
       const safeNextQuery = sanitizeNextPath(rawNext);
       const mustVerifyEmail = res.user?.is_email_verified === false;
-      const mustCompleteOnboarding = res.user?.onboarding_completed === false;
       const baseNextStep = mustVerifyEmail
         ? res.next_step ||
           `/verify-email?email=${encodeURIComponent(res.user.email)}`
-        : mustCompleteOnboarding
-          ? "/onboarding"
-          : (!isSignup && safeNextQuery && safeNextQuery !== "/onboarding"
-              ? safeNextQuery
-              : null) ||
-            (res.next_step && res.next_step !== "/onboarding"
-              ? res.next_step
-              : null) ||
-            (isSignup ? "/verify-email" : "/feed");
+        : (!isSignup && safeNextQuery && safeNextQuery !== "/onboarding"
+            ? safeNextQuery
+            : null) ||
+          (res.next_step && res.next_step !== "/onboarding"
+            ? res.next_step
+            : null) ||
+          (isSignup ? "/verify-email" : "/feed");
       router.push(baseNextStep);
     },
     onError: (err) => {
@@ -697,8 +691,19 @@ export function AuthForm({ initialMode = "signup" }: AuthFormProps) {
           </button>
         </form>
 
-        {/* Bottom Reassurance & Switch Link */}
-        <div className="flex flex-col items-center text-center mt-6 gap-2">
+        {/* Bottom Reassurance, Guest CTA, Legal & Switch Link */}
+        <div className="flex flex-col items-center text-center mt-6 gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              enableGuestSession();
+              router.push("/feed");
+            }}
+            className="w-full min-h-12 px-5 rounded-full bg-primary-fixed/35 border border-primary-container/40 text-primary-dark hover:bg-primary-fixed/55 text-sm leading-5 font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+          >
+            <MaterialIcon name="explore" className="text-lg" />
+            <span>Explore as Guest</span>
+          </button>
           <div className="flex items-center gap-1.5 text-on-surface-variant">
             <MaterialIcon
               name="verified_user"
@@ -720,6 +725,23 @@ export function AuthForm({ initialMode = "signup" }: AuthFormProps) {
             >
               {isSignup ? "Log in" : "Sign up"}
             </button>
+          </p>
+          <p className="text-[11px] leading-4 text-outline max-w-xs">
+            By continuing you agree to our{" "}
+            <Link
+              href="/terms"
+              className="underline underline-offset-2 text-on-surface-variant hover:text-primary-dark transition-colors"
+            >
+              Terms of Service
+            </Link>{" "}
+            and{" "}
+            <Link
+              href="/privacy"
+              className="underline underline-offset-2 text-on-surface-variant hover:text-primary-dark transition-colors"
+            >
+              Privacy Policy
+            </Link>
+            .
           </p>
         </div>
       </div>

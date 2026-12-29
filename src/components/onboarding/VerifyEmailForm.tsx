@@ -49,7 +49,11 @@ export function VerifyEmailForm() {
       if (res.user) {
         saveAuthSession(null, res.user);
       }
-      router.push(res.next_step || "/onboarding");
+      const nextRoute =
+        res.next_step && res.next_step !== "/onboarding"
+          ? res.next_step
+          : "/feed";
+      router.push(nextRoute);
     },
   });
 

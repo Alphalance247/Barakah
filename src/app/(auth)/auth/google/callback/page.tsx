@@ -60,11 +60,6 @@ export default function GoogleOAuthCallbackPage() {
 
         saveAuthSession(res.access_token ?? null, res.user);
 
-        if (res.user?.onboarding_completed === false) {
-          router.replace("/onboarding");
-          return;
-        }
-
         const safeNext = sanitizeInternalNextPath(tx.nextPath);
         router.replace(
           safeNext && safeNext !== "/onboarding"

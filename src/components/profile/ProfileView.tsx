@@ -1446,6 +1446,44 @@ export function ProfileView() {
                 />
               </Link>
 
+              {/* Terms of Service */}
+              <Link
+                href="/terms"
+                className="w-full min-h-12 flex items-center justify-between py-2.5 px-1 hover:bg-surface-container-low transition-colors rounded-lg text-left"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-full bg-surface-container text-primary-dark flex items-center justify-center shrink-0">
+                    <MaterialIcon name="gavel" className="text-lg" />
+                  </div>
+                  <span className="text-base leading-6 text-on-surface font-medium">
+                    Terms of Service
+                  </span>
+                </div>
+                <MaterialIcon
+                  name="chevron_right"
+                  className="text-xl text-on-surface-variant shrink-0"
+                />
+              </Link>
+
+              {/* Privacy Policy */}
+              <Link
+                href="/privacy"
+                className="w-full min-h-12 flex items-center justify-between py-2.5 px-1 hover:bg-surface-container-low transition-colors rounded-lg text-left"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-full bg-surface-container text-primary-dark flex items-center justify-center shrink-0">
+                    <MaterialIcon name="shield" className="text-lg" />
+                  </div>
+                  <span className="text-base leading-6 text-on-surface font-medium">
+                    Privacy Policy
+                  </span>
+                </div>
+                <MaterialIcon
+                  name="chevron_right"
+                  className="text-xl text-on-surface-variant shrink-0"
+                />
+              </Link>
+
               {/* Log out (triggers confirmation modal) */}
               <button
                 type="button"

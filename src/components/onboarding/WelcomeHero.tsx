@@ -11,6 +11,7 @@ import {
   MdOutlineMail,
   MdArrowForward,
   MdDownload,
+  MdExplore,
 } from "react-icons/md";
 import { usePwaInstall } from "@/hooks/usePwaInstall";
 import { showErrorToast } from "@/lib/errorToast";
@@ -63,10 +64,6 @@ export function WelcomeHero() {
 
         if (res.authenticated && res.user && res.user.is_email_verified !== false) {
           saveAuthSession(null, res.user);
-          if (!res.user.onboarding_completed) {
-            router.replace("/onboarding");
-            return;
-          }
           router.replace("/feed");
           return;
         }
@@ -228,12 +225,18 @@ export function WelcomeHero() {
             </div>
           </div>
 
-          {/* Curated Visual Preview Anchor ("Today's Focus") */}
-          <Link
-            href="/onboarding"
-            className="w-full max-w-xs mb-8 p-3 rounded-xl bg-surface-container-low shadow-2xs flex items-center gap-3 text-left transition-colors duration-200 hover:bg-surface-container"
+          {/* Curated Visual Preview Anchor ("Today's Focus") -> goes straight into reels/feed */}
+          <button
+            type="button"
+            onClick={() => {
+              if (!isUserAuthenticated()) {
+                enableGuestSession();
+              }
+              router.push("/feed");
+            }}
+            className="w-full max-w-xs mb-7 p-3 rounded-2xl bg-surface-container-low border border-surface-container-high/70 shadow-2xs flex items-center gap-3 text-left transition-all duration-200 hover:bg-surface-container active:scale-[0.99] cursor-pointer"
           >
-            <div className="relative w-12 h-12 rounded-lg bg-surface-container overflow-hidden shrink-0">
+            <div className="relative w-12 h-12 rounded-xl bg-surface-container overflow-hidden shrink-0">
               <Image
                 alt="Sacred book on carved cedar lectern"
                 src="/images/todays-focus-book.png"
@@ -253,11 +256,11 @@ export function WelcomeHero() {
                 Tazkiyah • Purifying Intentions
               </p>
               <p className="text-[11px] leading-3.5 text-on-surface-variant mt-0.5">
-                5 curated reflections ready
+                Watch curated reels now
               </p>
             </div>
             <MdArrowForward size={20} className="text-primary-container shrink-0" />
-          </Link>
+          </button>
 
           {/* Authentication Action Hub */}
           <div className="w-full space-y-3">
@@ -302,32 +305,42 @@ export function WelcomeHero() {
             {/* Email Auth Button */}
             <Link
               href="/auth"
-              className="w-full flex items-center justify-center gap-2.5 py-3.5 px-6 rounded-full bg-surface-container-lowest text-primary-dark shadow-xs hover:bg-surface-container transition-all duration-200 active:scale-[0.98]"
+              className="w-full min-h-12 flex items-center justify-center gap-2.5 py-3.5 px-6 rounded-full bg-surface-container-lowest text-primary-dark shadow-xs border border-surface-container-high/80 hover:bg-surface-container transition-all duration-200 active:scale-[0.98]"
             >
               <MdOutlineMail size={19} className="shrink-0" />
               <span className="text-sm leading-5 tracking-normal font-semibold">
                 Continue with email
               </span>
             </Link>
-          </div>
 
-          {/* Quiet Guest Access Link */}
-          <button
-            type="button"
-            onClick={() => {
-              enableGuestSession();
-              router.push("/feed");
-            }}
-            className="mt-4 py-1.5 px-3 text-on-surface-variant hover:text-on-surface transition-colors flex items-center gap-1 group cursor-pointer"
-          >
-            <span className="text-xs leading-4 font-medium">
-              Explore sanctuary as guest
-            </span>
-            <MdArrowForward
-              size={15}
-              className="group-hover:translate-x-0.5 transition-transform"
-            />
-          </button>
+            {/* Divider */}
+            <div className="flex items-center gap-3 pt-1">
+              <div className="h-px flex-1 bg-surface-container-high" />
+              <span className="text-[11px] leading-3.5 font-medium uppercase tracking-wider text-on-surface-variant">
+                or jump right in
+              </span>
+              <div className="h-px flex-1 bg-surface-container-high" />
+            </div>
+
+            {/* High-Visibility Explore as Guest CTA */}
+            <button
+              type="button"
+              onClick={() => {
+                enableGuestSession();
+                router.push("/feed");
+              }}
+              className="w-full min-h-12 flex items-center justify-center gap-2.5 py-3.5 px-6 rounded-full bg-primary-fixed/40 border-[1.5px] border-primary-container/45 text-primary-dark hover:bg-primary-fixed/65 transition-all duration-200 active:scale-[0.98] group cursor-pointer"
+            >
+              <MdExplore size={20} className="shrink-0 text-primary-container" />
+              <span className="text-sm leading-5 font-semibold">
+                Explore as Guest
+              </span>
+              <MdArrowForward
+                size={18}
+                className="shrink-0 text-primary-container group-hover:translate-x-0.5 transition-transform"
+              />
+            </button>
+          </div>
 
           {/* Subtle Install App Pill (hidden once already installed as a standalone app) */}
           {!isInstalled && (
@@ -336,7 +349,7 @@ export function WelcomeHero() {
               onClick={() => {
                 void triggerInstall();
               }}
-              className="mt-3 min-h-11 px-4 rounded-full bg-surface-container text-primary-dark hover:bg-surface-container-high transition-colors inline-flex items-center gap-1.5 text-xs leading-4 font-semibold cursor-pointer"
+              className="mt-4 min-h-11 px-4 rounded-full bg-surface-container text-primary-dark hover:bg-surface-container-high transition-colors inline-flex items-center gap-1.5 text-xs leading-4 font-semibold cursor-pointer"
             >
               <MdDownload size={16} className="shrink-0" />
               <span>Install Barakah App</span>
@@ -348,14 +361,14 @@ export function WelcomeHero() {
             By continuing you agree to our{" "}
             <Link
               className="underline underline-offset-2 text-on-surface-variant hover:text-primary-dark transition-colors"
-              href="/welcome#terms"
+              href="/terms"
             >
               Terms of Service
             </Link>{" "}
             and{" "}
             <Link
               className="underline underline-offset-2 text-on-surface-variant hover:text-primary-dark transition-colors"
-              href="/welcome#privacy"
+              href="/privacy"
             >
               Privacy Policy
             </Link>

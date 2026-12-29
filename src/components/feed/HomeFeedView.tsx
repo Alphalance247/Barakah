@@ -15,6 +15,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { AllCaughtUpView } from "./AllCaughtUpView";
+import { TopicInterestsPromptSheet } from "./TopicInterestsPromptSheet";
 import { CommentsSheet } from "@/components/comments";
 import { BottomNav } from "@/components/layout/BottomNav";
 import { TopHeader } from "@/components/layout/TopHeader";
@@ -254,7 +255,6 @@ export function SingleReelStage({
   shouldMountVideo = true,
   preloadMode,
   isMuted,
-  isCommentsOpen = false,
   feedTab = "explore",
   remainingQuotaBadge,
   customTopBar,
@@ -272,7 +272,6 @@ export function SingleReelStage({
   const hasEndedRef = useRef(false);
   const hasReportedWatchedRef = useRef(false);
   const maxWatchedSecondsRef = useRef(0);
-  const isCommentsOpenRef = useRef(isCommentsOpen);
   const onClipWatchedRef = useRef(onClipWatched);
   const isActiveRef = useRef(isActive);
   const isMutedRef = useRef(isMuted);
@@ -282,11 +281,10 @@ export function SingleReelStage({
   const lastTimeUpdateRef = useRef<number>(-1);
 
   useEffect(() => {
-    isCommentsOpenRef.current = isCommentsOpen;
     onClipWatchedRef.current = onClipWatched;
     isActiveRef.current = isActive;
     isMutedRef.current = isMuted;
-  }, [isCommentsOpen, onClipWatched, isActive, isMuted]);
+  }, [onClipWatched, isActive, isMuted]);
 
   const clearWaitingTimer = useCallback(() => {
     if (waitingTimerRef.current !== null) {
@@ -422,24 +420,17 @@ export function SingleReelStage({
           onClipWatchedRef.current(clip.id, clip.slot_index);
         }
 
-        // Enforce strict 3-minute (180s) cutoff or exact video end
+        // Enforce strict 3-minute (180s) cutoff or exact video end, then seamlessly auto-replay
         if (vid.currentTime >= effDuration - 0.04 && !hasEndedRef.current) {
           if (onClipWatchedRef.current && !hasReportedWatchedRef.current) {
             hasReportedWatchedRef.current = true;
             onClipWatchedRef.current(clip.id, clip.slot_index);
           }
-          // While user is reading or typing comments, seamlessly loop the current clip & audio
-          if (isCommentsOpenRef.current) {
-            vid.currentTime = 0;
-            setProgressPercent(0);
-            vid.play().catch(() => {});
-            rafRef.current = requestAnimationFrame(updateProgressLoop);
-            return;
-          }
-          hasEndedRef.current = true;
-          setProgressPercent(100);
-          vid.pause();
-          setIsPlaying(false);
+          vid.currentTime = 0;
+          lastTimeUpdateRef.current = 0;
+          setProgressPercent(0);
+          vid.play().catch(() => {});
+          rafRef.current = requestAnimationFrame(updateProgressLoop);
           return;
         }
       }
@@ -593,16 +584,12 @@ export function SingleReelStage({
         hasReportedWatchedRef.current = true;
         onClipWatchedRef.current(clip.id, clip.slot_index);
       }
-      if (isCommentsOpenRef.current) {
+      if (isActiveRef.current && !vid.paused) {
         vid.currentTime = 0;
+        lastTimeUpdateRef.current = 0;
         setProgressPercent(0);
         vid.play().catch(() => {});
-        return;
       }
-      hasEndedRef.current = true;
-      setProgressPercent(100);
-      vid.pause();
-      setIsPlaying(false);
       return;
     }
 
@@ -621,13 +608,14 @@ export function SingleReelStage({
       hasReportedWatchedRef.current = true;
       onClipWatchedRef.current(clip.id, clip.slot_index);
     }
-    if (isCommentsOpenRef.current) {
-      const vid = videoRef.current;
-      if (vid) {
-        vid.currentTime = 0;
-        setProgressPercent(0);
-        vid.play().catch(() => {});
-      }
+    const vid = videoRef.current;
+    if (isActiveRef.current && vid) {
+      vid.currentTime = 0;
+      lastTimeUpdateRef.current = 0;
+      setProgressPercent(0);
+      hasEndedRef.current = false;
+      setIsPlaying(true);
+      vid.play().catch(() => {});
       return;
     }
     hasEndedRef.current = true;
@@ -1934,6 +1922,10 @@ export function HomeFeedView({
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const limitDialogRef = useRef<HTMLDialogElement | null>(null);
   const [showLimitUpgradeDialog, setShowLimitUpgradeDialog] = useState(false);
+  const [showTopicPromptSheet, setShowTopicPromptSheet] = useState(false);
+  const feedEnteredAtRef = useRef<number | null>(null);
+  const maxScrolledClipRef = useRef<number>(0);
+  const topicPromptTriggeredRef = useRef<boolean>(false);
   const [selectedUpgradeLimit, setSelectedUpgradeLimit] =
     useState<DailyWatchLimitOption>(50);
   const [alignedTabKey, setAlignedTabKey] = useState<string>("");
@@ -2575,11 +2567,116 @@ export function HomeFeedView({
     ]
   );
 
+  const dismissTopicPrompt = useCallback(() => {
+    setShowTopicPromptSheet(false);
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem(
+          "barakah_topic_prompt_dismissed_at",
+          String(Date.now())
+        );
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (feedEnteredAtRef.current === null) {
+      feedEnteredAtRef.current = Date.now();
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeClipIndex > maxScrolledClipRef.current) {
+      maxScrolledClipRef.current = activeClipIndex;
+    }
+  }, [activeClipIndex]);
+
+  useEffect(() => {
+    const isOnEndSlide =
+      visibleClips.length > 0 && activeClipIndex >= visibleClips.length;
+    if (
+      topicPromptTriggeredRef.current ||
+      showTopicPromptSheet ||
+      mode !== "feed" ||
+      Boolean(reportTargetClip) ||
+      showLimitUpgradeDialog ||
+      isOnEndSlide ||
+      visibleClips.length === 0
+    ) {
+      return;
+    }
+
+    const authUser = getCookieAuthUser();
+    if (
+      !authUser ||
+      authUser.is_email_verified === false ||
+      authUser.onboarding_completed ||
+      (Array.isArray(authUser.selected_topic_slugs) &&
+        authUser.selected_topic_slugs.length >= 3)
+    ) {
+      return;
+    }
+
+    if (typeof window !== "undefined") {
+      try {
+        const lastDismissed = Number(
+          window.localStorage.getItem("barakah_topic_prompt_dismissed_at") ||
+            "0"
+        );
+        if (
+          Number.isFinite(lastDismissed) &&
+          lastDismissed > 0 &&
+          Date.now() - lastDismissed < 24 * 60 * 60 * 1000
+        ) {
+          return;
+        }
+      } catch {
+        // Ignore storage access errors
+      }
+    }
+
+    const evaluateTrigger = () => {
+      if (topicPromptTriggeredRef.current) return;
+      const enteredAt = feedEnteredAtRef.current ?? Date.now();
+      const elapsedMs = Date.now() - enteredAt;
+      const scrolledClips = Math.max(
+        maxScrolledClipRef.current,
+        activeClipIndex
+      );
+      // Instagram/TikTok-style delayed prompt: show once the user has scrolled through 3+ clips
+      // (>= 10s on feed) or spent >= 30s actively watching after scrolling past the first clip.
+      const readyByScroll = scrolledClips >= 3 && elapsedMs >= 10_000;
+      const readyByTime = scrolledClips >= 1 && elapsedMs >= 30_000;
+      if (readyByScroll || readyByTime) {
+        topicPromptTriggeredRef.current = true;
+        setShowTopicPromptSheet(true);
+      }
+    };
+
+    evaluateTrigger();
+    const timer = window.setInterval(evaluateTrigger, 3000);
+    return () => window.clearInterval(timer);
+  }, [
+    activeClipIndex,
+    mode,
+    reportTargetClip,
+    showLimitUpgradeDialog,
+    showTopicPromptSheet,
+    visibleClips.length,
+  ]);
+
   useSingleStepReelWheel({
     scrollerRef,
     activeIndex: activeClipIndex,
     maxIndex: visibleClips.length,
-    enabled: mode === "feed" && visibleClips.length > 0,
+    enabled:
+      mode === "feed" &&
+      !showTopicPromptSheet &&
+      !showLimitUpgradeDialog &&
+      !reportTargetClip &&
+      visibleClips.length > 0,
     rebindKey: `${feedTab}-${deckVersion}-${visibleClips.length > 0 ? 1 : 0}`,
     onStepToIndex: handleStepToIndex,
     onTopPullChange: handleTopPullChange,
@@ -2923,6 +3020,18 @@ export function HomeFeedView({
           onReported={(msg) => showToast(msg)}
         />
       )}
+
+      {/* Delayed Post-Scroll Topic Personalization Sheet (Instagram / TikTok Style) */}
+      <TopicInterestsPromptSheet
+        isOpen={showTopicPromptSheet}
+        onDismiss={dismissTopicPrompt}
+        onSaved={(selectedCount) => {
+          setShowTopicPromptSheet(false);
+          showToast(
+            `Feed personalized with ${selectedCount} topics, alhamdulillah`
+          );
+        }}
+      />
 
       {/* Mindful Near-End Daily Watch Limit Upgrade Modal (Native <dialog>) */}
       <dialog
