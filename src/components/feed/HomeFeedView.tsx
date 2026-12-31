@@ -328,6 +328,12 @@ export function SingleReelStage({
   );
   const [progressPercent, setProgressPercent] = useState(0);
   const [showEndBumper, setShowEndBumper] = useState(false);
+  const [isScrubbing, setIsScrubbing] = useState(false);
+  const [scrubTimeSeconds, setScrubTimeSeconds] = useState(0);
+  const isScrubbingRef = useRef(false);
+  const wasPlayingBeforeScrubRef = useRef(false);
+  const lastLiveSeekMsRef = useRef(0);
+  const scrubberTrackRef = useRef<HTMLDivElement | null>(null);
 
   const clearEndBumper = useCallback(() => {
     if (endBumperTimerRef.current !== null) {
@@ -447,7 +453,7 @@ export function SingleReelStage({
 
     const updateProgressLoop = () => {
       const vid = videoRef.current;
-      if (vid && !vid.paused) {
+      if (vid && !vid.paused && !isScrubbingRef.current) {
         const effDuration =
           Number.isFinite(vid.duration) && vid.duration > 0.5
             ? Math.min(vid.duration, MAX_CLIP_DURATION_SECONDS)
@@ -543,6 +549,7 @@ export function SingleReelStage({
       endBumperTimerRef.current = null;
     }
     endBumperActiveRef.current = false;
+    isScrubbingRef.current = false;
     const vid = videoRef.current;
     if (!vid) return;
 
@@ -627,7 +634,7 @@ export function SingleReelStage({
 
   const handleTimeUpdate = () => {
     const vid = videoRef.current;
-    if (!vid) return;
+    if (!vid || isScrubbingRef.current) return;
     // If playback time is actively advancing, immediately clear any stale buffering spinner
     if (vid.currentTime !== lastTimeUpdateRef.current) {
       lastTimeUpdateRef.current = vid.currentTime;
@@ -663,7 +670,7 @@ export function SingleReelStage({
   };
 
   const handleVideoEnded = () => {
-    if (hasEndedRef.current) return;
+    if (hasEndedRef.current || isScrubbingRef.current) return;
     if (onClipWatchedRef.current && !hasReportedWatchedRef.current) {
       hasReportedWatchedRef.current = true;
       onClipWatchedRef.current(clip.id, clip.slot_index);
@@ -678,20 +685,150 @@ export function SingleReelStage({
     setIsPlaying(false);
   };
 
-  const handleSeekBarClick = (e: React.MouseEvent<HTMLDivElement>) => {
+  const formatScrubTime = (seconds: number): string => {
+    const safe = Math.max(
+      0,
+      Math.floor(Number.isFinite(seconds) ? seconds : 0),
+    );
+    const mins = Math.floor(safe / 60);
+    const secs = safe % 60;
+    return `${mins}:${String(secs).padStart(2, "0")}`;
+  };
+
+  const getScrubEffectiveDuration = (): number => {
+    const vid = videoRef.current;
+    if (vid && Number.isFinite(vid.duration) && vid.duration > 0.5) {
+      return Math.min(vid.duration, MAX_CLIP_DURATION_SECONDS);
+    }
+    return actualDuration;
+  };
+
+  const computeScrubRatio = (clientX: number): number => {
+    const track = scrubberTrackRef.current;
+    if (!track) return 0;
+    const rect = track.getBoundingClientRect();
+    if (rect.width <= 0) return 0;
+    return Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+  };
+
+  const handleScrubPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    const vid = videoRef.current;
+    const effDuration = getScrubEffectiveDuration();
+    if (!vid || effDuration <= 0) return;
+
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore if pointer capture isn't supported on this event
+    }
+
+    const wasBumperShowing = endBumperActiveRef.current;
+    clearEndBumper();
+    hasEndedRef.current = false;
+    wasPlayingBeforeScrubRef.current = !vid.paused || wasBumperShowing;
+    isScrubbingRef.current = true;
+    setIsScrubbing(true);
+
+    if (!vid.paused) {
+      vid.pause();
+    }
+
+    const ratio = computeScrubRatio(e.clientX);
+    const targetTime = ratio * effDuration;
+    setProgressPercent(ratio * 100);
+    setScrubTimeSeconds(targetTime);
+    vid.currentTime = Math.min(targetTime, Math.max(0, effDuration - 0.05));
+    lastLiveSeekMsRef.current = performance.now();
+  };
+
+  const handleScrubPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isScrubbingRef.current) return;
     e.stopPropagation();
     const vid = videoRef.current;
-    if (!vid || actualDuration <= 0) return;
-    clearEndBumper();
-    const rect = e.currentTarget.getBoundingClientRect();
-    const ratio = Math.min(
-      1,
-      Math.max(0, (e.clientX - rect.left) / rect.width),
-    );
-    const targetTime = ratio * actualDuration;
-    vid.currentTime = targetTime;
+    const effDuration = getScrubEffectiveDuration();
+    if (!vid || effDuration <= 0) return;
+
+    const ratio = computeScrubRatio(e.clientX);
+    const targetTime = ratio * effDuration;
     setProgressPercent(ratio * 100);
+    setScrubTimeSeconds(targetTime);
+
+    const now = performance.now();
+    if (now - lastLiveSeekMsRef.current >= 65) {
+      lastLiveSeekMsRef.current = now;
+      vid.currentTime = Math.min(targetTime, Math.max(0, effDuration - 0.05));
+    }
+  };
+
+  const finishScrub = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isScrubbingRef.current) return;
+    e.stopPropagation();
+
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore capture release errors
+    }
+
+    const vid = videoRef.current;
+    const effDuration = getScrubEffectiveDuration();
+    const ratio = computeScrubRatio(e.clientX);
+    isScrubbingRef.current = false;
+    setIsScrubbing(false);
+
+    if (!vid || effDuration <= 0) return;
+
+    if (ratio >= 0.992) {
+      vid.currentTime = Math.max(0, effDuration - 0.05);
+      lastTimeUpdateRef.current = vid.currentTime;
+      setProgressPercent(100);
+      setScrubTimeSeconds(effDuration);
+      if (wasPlayingBeforeScrubRef.current) {
+        triggerEndBumperAndReplay(vid);
+      } else {
+        hasEndedRef.current = true;
+        setIsPlaying(false);
+      }
+      return;
+    }
+
+    const finalTime = ratio * effDuration;
+    vid.currentTime = finalTime;
+    lastTimeUpdateRef.current = finalTime;
     hasEndedRef.current = false;
+    setProgressPercent(ratio * 100);
+    setScrubTimeSeconds(finalTime);
+
+    if (wasPlayingBeforeScrubRef.current) {
+      setIsPlaying(true);
+      vid.play().catch(() => {});
+    }
+  };
+
+  const handleScrubKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const vid = videoRef.current;
+    const effDuration = getScrubEffectiveDuration();
+    if (!vid || effDuration <= 0) return;
+
+    let nextTime: number | null = null;
+    if (e.key === "ArrowRight") nextTime = Math.min(effDuration - 0.05, vid.currentTime + 5);
+    else if (e.key === "ArrowLeft") nextTime = Math.max(0, vid.currentTime - 5);
+    else if (e.key === "Home") nextTime = 0;
+    else if (e.key === "End") nextTime = Math.max(0, effDuration - 0.05);
+    else return;
+
+    e.preventDefault();
+    e.stopPropagation();
+    clearEndBumper();
+    hasEndedRef.current = false;
+    vid.currentTime = nextTime;
+    lastTimeUpdateRef.current = nextTime;
+    setProgressPercent((nextTime / effDuration) * 100);
+    setScrubTimeSeconds(nextTime);
   };
 
   const handleRetryVideoStream = useCallback(() => {
@@ -1832,7 +1969,11 @@ export function SingleReelStage({
       </aside>
 
       {/* Bottom Content Overlay */}
-      <div className="absolute bottom-17 left-0 right-14 sm:right-16 z-25 px-3 sm:px-4 flex flex-col gap-1.5">
+      <div
+        className={`absolute bottom-20 left-0 right-14 sm:right-16 z-25 px-3 sm:px-4 flex flex-col gap-1.5 transition-opacity duration-150 ${
+          isActive && isScrubbing ? "opacity-25 pointer-events-none" : "opacity-100"
+        }`}
+      >
         {/* Required Topic Chip */}
         {(clip.topic_label || clip.tags?.[0]) && (
           <div className="self-start inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary-container/80 backdrop-blur-md border border-primary-fixed/25 text-[11px] leading-4 font-semibold text-primary-fixed tracking-wide">
@@ -1975,22 +2116,67 @@ export function SingleReelStage({
         )}
       </div>
 
-      {/* Sleek Scrubber Timeline Progress Bar (Video Reels only) */}
+      {/* Floating Scrub Timestamp Preview Pill (visible while dragging timeline) */}
+      {!isImagePost && isActive && isScrubbing && (
+        <div
+          aria-live="polite"
+          className="absolute bottom-24 left-1/2 -translate-x-1/2 z-35 pointer-events-none px-4 py-1.5 rounded-full bg-black/75 backdrop-blur-md border border-white/15 shadow-2xl flex items-center gap-1.5 text-sm font-semibold tabular-nums text-white"
+        >
+          <span className="text-secondary-container">
+            {formatScrubTime(scrubTimeSeconds)}
+          </span>
+          <span className="text-white/45">/</span>
+          <span className="text-white/80">
+            {formatScrubTime(actualDuration)}
+          </span>
+        </div>
+      )}
+
+      {/* Sleek Touch-Draggable Scrubber Timeline Bar (Video Reels only) */}
       {!isImagePost && (
         <div
-          role="progressbar"
-          aria-valuenow={Math.round(progressPercent)}
+          ref={scrubberTrackRef}
+          role="slider"
+          tabIndex={0}
+          aria-label="Seek video timeline"
           aria-valuemin={0}
-          aria-valuemax={100}
-          onClick={handleSeekBarClick}
-          className="absolute bottom-14 inset-x-0 pt-3 z-30 cursor-pointer group"
+          aria-valuemax={Math.max(1, Math.round(actualDuration))}
+          aria-valuenow={Math.round(
+            isActive && isScrubbing
+              ? scrubTimeSeconds
+              : (progressPercent / 100) * actualDuration,
+          )}
+          aria-valuetext={`${formatScrubTime(
+            isActive && isScrubbing
+              ? scrubTimeSeconds
+              : (progressPercent / 100) * actualDuration,
+          )} of ${formatScrubTime(actualDuration)}`}
+          onClick={(e) => e.stopPropagation()}
+          onPointerDown={handleScrubPointerDown}
+          onPointerMove={handleScrubPointerMove}
+          onPointerUp={finishScrub}
+          onPointerCancel={finishScrub}
+          onKeyDown={handleScrubKeyDown}
+          className="absolute bottom-14 inset-x-0 pt-5 pb-1 z-30 cursor-pointer touch-none select-none group focus:outline-none"
         >
-          <div className="w-full h-[2px] group-hover:h-[3px] bg-white/25 transition-all">
+          <div
+            className={`w-full rounded-full bg-white/25 transition-all duration-150 ${
+              isActive && isScrubbing
+                ? "h-[6px] bg-white/35"
+                : "h-[3px] group-hover:h-[4px]"
+            }`}
+          >
             <div
-              className="h-full bg-secondary-container relative transition-none"
+              className="h-full rounded-full bg-secondary-container relative transition-none"
               style={{ width: `${progressPercent}%` }}
             >
-              <span className="absolute right-0 top-1/2 -translate-y-1/2 w-2 h-2 rounded-full bg-secondary-container shadow-[0_0_6px_rgba(254,206,101,0.85)] opacity-85 group-hover:scale-125 group-hover:opacity-100 transition-transform" />
+              <span
+                className={`absolute right-0 top-1/2 -translate-y-1/2 translate-x-1/2 rounded-full bg-secondary-container transition-transform duration-150 ${
+                  isActive && isScrubbing
+                    ? "w-4 h-4 ring-4 ring-secondary-container/30 shadow-[0_0_12px_rgba(254,206,101,0.95)] scale-100 opacity-100"
+                    : "w-2.5 h-2.5 shadow-[0_0_6px_rgba(254,206,101,0.85)] opacity-90 group-hover:scale-125 group-hover:opacity-100"
+                }`}
+              />
             </div>
           </div>
         </div>
