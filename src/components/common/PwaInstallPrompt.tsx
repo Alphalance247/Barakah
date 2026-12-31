@@ -59,8 +59,9 @@ export function PwaInstallPrompt() {
     }
   }, [isGuideOpen]);
 
-  const isFeedRoute = pathname === "/feed" || pathname.startsWith("/feed/");
-  const isWelcomeRoute = pathname === "/" || pathname.startsWith("/welcome");
+  const isFeedRoute =
+    pathname === "/" || pathname === "/feed" || pathname.startsWith("/feed/");
+  const isWelcomeRoute = pathname.startsWith("/welcome");
   const isProfileRoute = pathname.startsWith("/profile");
   const isRouteEligibleForBanner =
     !isWelcomeRoute &&

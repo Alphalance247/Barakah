@@ -91,19 +91,31 @@ export class ApiClientError extends Error {
   statusCode: number;
   code: string;
   fieldErrors: Record<string, string>;
+  isRetryable: boolean;
+  alreadyToasted: boolean;
 
   constructor(
     message: string,
     statusCode = 400,
     code = "API_ERROR",
-    fieldErrors: Record<string, string> = {}
+    fieldErrors: Record<string, string> = {},
+    isRetryable = false
   ) {
     super(message);
     this.name = "ApiClientError";
     this.statusCode = statusCode;
     this.code = code;
     this.fieldErrors = fieldErrors;
+    this.isRetryable = isRetryable;
+    this.alreadyToasted = false;
   }
+}
+
+export function isTransientApiError(error: unknown): boolean {
+  if (error instanceof ApiClientError) {
+    return error.isRetryable;
+  }
+  return false;
 }
 
 function setBrowserCookie(
@@ -213,7 +225,7 @@ export function clearAuthSession(): void {
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
   withCredentials: true,
-  timeout: 15000,
+  timeout: 35000,
   headers: {
     "Content-Type": "application/json",
     Accept: "application/json",
@@ -237,7 +249,8 @@ apiClient.interceptors.request.use((config) => {
 });
 
 /**
- * Converts any Axios error into a structured `ApiClientError` with `message`, `code`, and `fieldErrors`.
+ * Converts any Axios error into a structured `ApiClientError` with accurate,
+ * honest user-facing messages (offline vs timeout vs server busy vs validation).
  */
 export function parseApiError(error: unknown): ApiClientError {
   if (error instanceof ApiClientError) {
@@ -246,27 +259,77 @@ export function parseApiError(error: unknown): ApiClientError {
   if (axios.isAxiosError(error)) {
     const axiosErr = error as AxiosError<BackendErrorResponse>;
     if (!axiosErr.response) {
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        return new ApiClientError(
+          "You're offline. Check your connection and try again.",
+          0,
+          "OFFLINE",
+          {},
+          true
+        );
+      }
+      const isTimeout =
+        axiosErr.code === "ECONNABORTED" ||
+        axiosErr.code === "ETIMEDOUT" ||
+        /timeout/i.test(axiosErr.message || "");
+      if (isTimeout) {
+        return new ApiClientError(
+          "Request timed out — slow connection or busy server. Try again.",
+          408,
+          "TIMEOUT",
+          {},
+          true
+        );
+      }
       return new ApiClientError(
-        "Unable to connect right now. Please check your internet connection and try again.",
+        "Couldn't reach the server right now. Please try again.",
         0,
-        "NETWORK_ERROR"
+        "NETWORK_ERROR",
+        {},
+        true
       );
     }
     const status = axiosErr.response.status;
     const data = axiosErr.response.data;
-    const message =
-      (typeof data?.message === "string" && data.message) ||
-      (typeof data?.detail === "string" && data.detail) ||
-      (status >= 500
-        ? "Something went wrong on our end. Please try again shortly."
-        : "We couldn't complete that request. Please try again.");
     const code = data?.code || `HTTP_${status}`;
+    const rawBackendMsg =
+      (typeof data?.message === "string" && data.message.trim()) ||
+      (typeof data?.detail === "string" && data.detail.trim()) ||
+      "";
+
+    let message = rawBackendMsg;
+    if (status === 401 && code === "AUTH_REQUIRED") {
+      message = "Sign in to continue";
+    } else if (!message) {
+      if (status === 401) {
+        message = "Sign in to continue";
+      } else if (status === 403) {
+        message = "You don't have permission for this action.";
+      } else if (status === 404) {
+        message = "That content couldn't be found.";
+      } else if (status === 408) {
+        message = "Request timed out. Please try again.";
+      } else if (status === 413) {
+        message = "File is too large. Please choose a smaller file.";
+      } else if (status === 429) {
+        message = "Too many requests. Wait a moment and try again.";
+      } else if (status === 502 || status === 503 || status === 504) {
+        message = "Server is taking a moment to respond. Please try again.";
+      } else if (status >= 500) {
+        message = "Server error. Please try again shortly.";
+      } else {
+        message = "We couldn't complete that request. Please try again.";
+      }
+    }
+
     const fieldErrors =
       data?.field_errors && typeof data.field_errors === "object"
         ? data.field_errors
         : {};
+    const isRetryable =
+      status === 408 || status === 502 || status === 503 || status === 504;
 
-    return new ApiClientError(message, status, code, fieldErrors);
+    return new ApiClientError(message, status, code, fieldErrors, isRetryable);
   }
   if (error instanceof Error) {
     return new ApiClientError(error.message);
@@ -279,6 +342,19 @@ export function parseApiError(error: unknown): ApiClientError {
 export interface ApiRequestConfig extends AxiosRequestConfig {
   /** Suppresses the automatic global error toast (used for silent background checks like `/auth/session`). */
   silentErrorToast?: boolean;
+}
+
+function buildSignInActionHref(): string {
+  if (typeof window === "undefined") return "/auth?mode=login";
+  const currentPath = `${window.location.pathname}${window.location.search}`;
+  if (
+    currentPath &&
+    !currentPath.startsWith("/auth") &&
+    !currentPath.startsWith("/verify-email")
+  ) {
+    return `/auth?mode=login&next=${encodeURIComponent(currentPath)}`;
+  }
+  return "/auth?mode=login";
 }
 
 export async function apiRequest<T>(
@@ -295,7 +371,18 @@ export async function apiRequest<T>(
   } catch (error) {
     const parsed = parseApiError(error);
     if (!silentErrorToast) {
-      showErrorToast(parsed.message);
+      parsed.alreadyToasted = true;
+      const isAuthPrompt =
+        parsed.statusCode === 401 &&
+        (parsed.code === "AUTH_REQUIRED" || parsed.code === "HTTP_401");
+      showErrorToast(
+        isAuthPrompt ? "Sign in to continue" : parsed.message,
+        isAuthPrompt
+          ? {
+              action: { label: "Sign in", href: buildSignInActionHref() },
+            }
+          : undefined
+      );
     }
     throw parsed;
   }

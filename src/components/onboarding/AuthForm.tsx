@@ -311,7 +311,7 @@ export function AuthForm({ initialMode = "signup" }: AuthFormProps) {
         {/* Top Bar */}
         <header className="flex items-center justify-between py-2">
           <Link
-            href="/welcome"
+            href="/"
             aria-label="Go back"
             className="w-12 h-12 rounded-full bg-surface-container-lowest shadow-2xs flex items-center justify-center text-on-surface hover:bg-surface-container transition-colors"
           >

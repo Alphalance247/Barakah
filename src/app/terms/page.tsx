@@ -105,7 +105,7 @@ export default function TermsOfServicePage() {
       <header className="sticky top-0 z-40 bg-surface/90 backdrop-blur-xl border-b border-surface-container-high">
         <div className="max-w-3xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
           <Link
-            href="/welcome"
+            href="/"
             className="min-h-12 px-3 inline-flex items-center gap-2 rounded-full text-on-surface-variant hover:text-on-surface transition-colors"
           >
             <MaterialIcon name="arrow_back" className="text-xl" />

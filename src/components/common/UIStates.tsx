@@ -112,46 +112,80 @@ export function CardSkeletonGrid({
  * ========================================================================== */
 export interface VideoStreamStatusOverlayProps {
   status: "buffering" | "network-error";
+  isSlowNetwork?: boolean;
+  isTimeout?: boolean;
   onRetry?: () => void;
   scholarName?: string;
 }
 
 export function VideoStreamStatusOverlay({
   status,
+  isSlowNetwork = false,
+  isTimeout = false,
   onRetry,
   scholarName,
 }: VideoStreamStatusOverlayProps) {
   if (status === "buffering") {
-    // Subtle, non-blocking translucent spinner — never blurs or obscures the video
+    // Subtle, non-blocking translucent spinner — shows a calm hint only if buffering >8s
     return (
       <div
         role="status"
         aria-live="polite"
-        aria-label="Buffering video"
-        className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none"
+        aria-label={isSlowNetwork ? "Slow connection, still loading video" : "Buffering video"}
+        className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2.5 pointer-events-none px-6"
       >
         <div className="w-11 h-11 rounded-full bg-black/45 backdrop-blur-xs border border-white/15 flex items-center justify-center shadow-lg">
           <div className="w-6 h-6 rounded-full border-2 border-white/25 border-t-secondary-container animate-spin" />
         </div>
+        {isSlowNetwork && (
+          <div className="pointer-events-auto flex items-center gap-2 px-3 py-1.5 rounded-full bg-black/65 backdrop-blur-md border border-white/15 text-xs font-medium text-white/90 shadow-lg">
+            <span>Slow connection — still loading...</span>
+            {onRetry && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onRetry();
+                }}
+                className="text-secondary-container font-semibold underline underline-offset-2 cursor-pointer"
+              >
+                Retry
+              </button>
+            )}
+          </div>
+        )}
       </div>
     );
   }
+
+  const isOffline = typeof navigator !== "undefined" && !navigator.onLine;
+  const heading = isOffline
+    ? "You're offline"
+    : isTimeout
+      ? "Connection timed out"
+      : "Connection interrupted";
+  const description = isOffline
+    ? "Check your internet connection — playback will resume when you're back online."
+    : isTimeout
+      ? "This video took too long to load on your current connection. Tap below to try again."
+      : scholarName
+        ? `We had trouble streaming ${scholarName}'s reflection. Tap below to try again.`
+        : "We had trouble streaming this clip on your current connection.";
 
   return (
     <div
       role="alert"
       className="absolute inset-0 z-25 flex flex-col items-center justify-center bg-black/80 backdrop-blur-md px-6 text-center"
     >
-      <div className="w-14 h-14 rounded-full bg-white/10 border border-white/15 flex items-center justify-center text-secondary-container mb-3 shadow-lg">
-        <MaterialIcon name="progress_activity" className="text-2xl" />
+      <div className="w-12 h-12 rounded-full bg-white/10 border border-white/15 flex items-center justify-center text-secondary-container mb-3 shadow-lg">
+        <MaterialIcon
+          name={isOffline ? "wifi_off" : isTimeout ? "schedule" : "progress_activity"}
+          className="text-2xl"
+        />
       </div>
-      <h3 className="text-lg leading-7 font-bold text-white">
-        Connection interrupted
-      </h3>
-      <p className="text-base leading-6 text-white/85 mt-1 max-w-xs">
-        {scholarName
-          ? `We encountered a network issue while streaming ${scholarName}'s reflection.`
-          : "We encountered a slow or unstable network while streaming this clip."}
+      <h3 className="text-base leading-6 font-bold text-white">{heading}</h3>
+      <p className="text-sm leading-5 text-white/80 mt-1 max-w-xs">
+        {description}
       </p>
       {onRetry && (
         <button
@@ -160,10 +194,10 @@ export function VideoStreamStatusOverlay({
             e.stopPropagation();
             onRetry();
           }}
-          className="mt-4 min-h-12 px-6 py-2.5 rounded-full bg-primary-container hover:bg-primary-dark text-on-primary border border-primary-fixed/30 text-base leading-6 font-semibold flex items-center gap-2 shadow-md active:scale-95 transition-all cursor-pointer"
+          className="mt-4 min-h-11 px-5 py-2 rounded-full bg-primary-container hover:bg-primary-dark text-on-primary border border-primary-fixed/30 text-sm leading-5 font-semibold flex items-center gap-2 shadow-md active:scale-95 transition-all cursor-pointer"
         >
-          <MaterialIcon name="progress_activity" className="text-lg" />
-          <span>Retry Video Stream</span>
+          <MaterialIcon name="refresh" className="text-base" />
+          <span>Retry Video</span>
         </button>
       )}
     </div>

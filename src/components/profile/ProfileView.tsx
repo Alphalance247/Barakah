@@ -27,6 +27,7 @@ import {
   getCookieAuthUser,
   updateCookieAuthUser,
 } from "@/lib/apiClient";
+import { showSuccessToast } from "@/lib/errorToast";
 import {
   subscribeDeviceToPush,
   unsubscribeDeviceFromPush,
@@ -125,8 +126,25 @@ export function ProfileView() {
   const [showWatchLimitModal, setShowWatchLimitModal] = useState(false);
   const [showAvatarModal, setShowAvatarModal] = useState(false);
   const [isShareOpen, setIsShareOpen] = useState(false);
-  const [showLogoutConfirmModal, setShowLogoutConfirmModal] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+
+  const handleLogout = async () => {
+    if (isLoggingOut) return;
+    setIsLoggingOut(true);
+    try {
+      await apiRequest("/auth/logout", {
+        method: "POST",
+        silentErrorToast: true,
+      });
+    } catch {
+      // Best-effort server cookie clear
+    }
+    clearAuthSession();
+    queryClient.clear();
+    setIsLoggingOut(false);
+    showSuccessToast("You've been logged out");
+    router.push("/");
+  };
   const [isEditingProfile, setIsEditingProfile] = useState(false);
   const [selectedSubmission, setSelectedSubmission] =
     useState<ProfileMediaCard | null>(null);
@@ -1485,23 +1503,27 @@ export function ProfileView() {
                 />
               </Link>
 
-              {/* Log out (triggers confirmation modal) */}
+              {/* Log out (clean 1-tap sign out + compact toast confirmation) */}
               <button
                 type="button"
-                onClick={() => setShowLogoutConfirmModal(true)}
-                className="w-full min-h-12 flex items-center justify-between py-2.5 px-1 hover:bg-surface-container-low transition-colors rounded-lg cursor-pointer text-left"
+                disabled={isLoggingOut}
+                onClick={handleLogout}
+                className="w-full min-h-12 flex items-center justify-between py-2.5 px-1 hover:bg-surface-container-low transition-colors rounded-lg cursor-pointer text-left disabled:opacity-60"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="w-9 h-9 rounded-full bg-error-container/60 text-error flex items-center justify-center shrink-0">
-                    <MaterialIcon name="logout" className="text-lg" />
+                    <MaterialIcon
+                      name={isLoggingOut ? "progress_activity" : "logout"}
+                      className={`text-lg ${isLoggingOut ? "animate-spin" : ""}`}
+                    />
                   </div>
                   <span className="text-base leading-6 text-error font-semibold">
-                    Log out
+                    {isLoggingOut ? "Logging out..." : "Log out"}
                   </span>
                 </div>
                 <MaterialIcon
                   name="chevron_right"
-                  className="text-xl text-on-surface-variant"
+                  className="text-xl text-on-surface-variant shrink-0"
                 />
               </button>
 
@@ -1837,71 +1859,6 @@ export function ProfileView() {
         </div>
       )}
 
-      {showLogoutConfirmModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="logout-confirm-title"
-          className="fixed inset-0 z-50 flex items-center justify-center px-4"
-        >
-          <div
-            onClick={() => {
-              if (!isLoggingOut) setShowLogoutConfirmModal(false);
-            }}
-            className="fixed inset-0 bg-black/70 backdrop-blur-xs transition-opacity"
-          />
-          <div className="relative bg-surface-container-lowest rounded-2xl w-full max-w-sm p-6 shadow-xl z-10 flex flex-col items-center text-center gap-4 border border-surface-container-high/60">
-            <div className="w-12 h-12 rounded-full bg-error-container text-on-error-container flex items-center justify-center shadow-2xs">
-              <MaterialIcon name="logout" className="text-2xl" />
-            </div>
-
-            <div className="flex flex-col gap-1">
-              <h3
-                id="logout-confirm-title"
-                className="text-lg leading-6 font-bold text-on-surface"
-              >
-                Log out of Verinoor?
-              </h3>
-              <p className="text-xs leading-4.5 text-on-surface-variant">
-                Your saved collections, daily reflection reminders, and mindful
-                watch limit will remain safely synced for when you return,
-                insha&apos;Allah.
-              </p>
-            </div>
-
-            <div className="flex flex-col sm:flex-row items-center gap-2 w-full pt-1">
-              <button
-                type="button"
-                disabled={isLoggingOut}
-                onClick={() => setShowLogoutConfirmModal(false)}
-                className="w-full sm:flex-1 py-2.5 px-4 rounded-full bg-surface-container-low text-on-surface text-xs leading-4 font-semibold hover:bg-surface-container transition-colors cursor-pointer disabled:opacity-60"
-              >
-                Stay Logged In
-              </button>
-              <button
-                type="button"
-                disabled={isLoggingOut}
-                onClick={async () => {
-                  setIsLoggingOut(true);
-                  try {
-                    await apiRequest("/auth/logout", { method: "POST" });
-                  } catch {
-                    // Best-effort server cookie clear
-                  }
-                  clearAuthSession();
-                  queryClient.clear();
-                  setShowLogoutConfirmModal(false);
-                  setIsLoggingOut(false);
-                  router.push("/welcome");
-                }}
-                className="w-full sm:flex-1 py-2.5 px-4 rounded-full bg-error text-on-error text-xs leading-4 font-semibold shadow-2xs hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-60"
-              >
-                {isLoggingOut ? "Logging out..." : "Yes, Log Out"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
       <ShareSheet
         isOpen={isShareOpen}
         payload={

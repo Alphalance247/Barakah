@@ -201,17 +201,17 @@ export function DeleteAccountView() {
 
           <div className="w-full flex flex-col gap-3 pt-2">
             <Link
-              href="/welcome"
+              href="/"
               className="w-full min-h-12 rounded-3xl bg-primary-container text-on-primary text-base leading-6 font-semibold flex items-center justify-center gap-2 shadow-2xs hover:bg-primary-dark transition-colors"
             >
-              <span>Return to Welcome</span>
+              <MaterialIcon name="explore" className="text-xl" />
+              <span>Explore Feed as Guest</span>
             </Link>
             <Link
-              href="/feed"
+              href="/auth?mode=signup"
               className="w-full min-h-12 rounded-3xl bg-surface-container-low text-primary-dark text-base leading-6 font-semibold flex items-center justify-center gap-2 hover:bg-surface-container transition-colors"
             >
-              <MaterialIcon name="explore" className="text-xl" />
-              <span>Browse as Guest</span>
+              <span>Create a New Account</span>
             </Link>
           </div>
         </div>

@@ -41,7 +41,7 @@ export function BottomNav({
     >
       <div className="relative flex justify-around items-center h-14 px-1 max-w-120 mx-auto">
         <Link
-          href="/feed"
+          href="/"
           className={`flex flex-col items-center justify-center min-w-12 h-full transition-colors ${
             currentTab === "home"
               ? isDark

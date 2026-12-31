@@ -381,7 +381,7 @@ export function VerifiedCreatorStudio() {
         }>("/creator-studio/upload-media", {
           method: "POST",
           data: formData,
-          timeout: 180000,
+          timeout: 300000,
           silentErrorToast: true,
           onUploadProgress: (evt) => {
             if (evt.total && evt.total > 0) {
@@ -410,7 +410,7 @@ export function VerifiedCreatorStudio() {
         clip_path: string;
       }>("/creator-studio/publish", {
         method: "POST",
-        timeout: 180000,
+        timeout: 300000,
         silentErrorToast: true,
         data: {
           format: uploadMode,

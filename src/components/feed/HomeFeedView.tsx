@@ -168,9 +168,20 @@ function formatCompactCount(num: number): string {
  */
 function InstagramReelShimmerSlide({
   label = "Loading next reflections...",
+  onRetry,
 }: {
   label?: string;
+  onRetry?: () => void;
 }) {
+  const [isSlowLoad, setIsSlowLoad] = useState(false);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setIsSlowLoad(true);
+    }, 7500);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   return (
     <div
       style={{ scrollSnapStop: "always" }}
@@ -193,14 +204,23 @@ function InstagramReelShimmerSlide({
       </div>
 
       {/* Center Instagram-Style Crisp Spinner */}
-      <div className="relative z-10 flex flex-col items-center justify-center gap-3 px-6">
+      <div className="relative z-10 flex flex-col items-center justify-center gap-3 px-6 text-center">
         <div className="relative w-11 h-11 flex items-center justify-center">
           <span className="absolute inset-0 rounded-full border-2 border-white/15" />
           <span className="absolute inset-0 rounded-full border-2 border-t-secondary-container border-r-primary-fixed border-b-transparent border-l-transparent animate-spin" />
         </div>
         <span className="text-xs font-medium text-white/75 tracking-wide">
-          {label}
+          {isSlowLoad ? "Slow connection — still loading..." : label}
         </span>
+        {isSlowLoad && onRetry && (
+          <button
+            type="button"
+            onClick={onRetry}
+            className="mt-1 px-4 py-1.5 rounded-full bg-white/12 hover:bg-white/20 border border-white/20 text-xs font-semibold text-white transition-colors cursor-pointer"
+          >
+            Retry now
+          </button>
+        )}
       </div>
 
       {/* Right Action Rail & Bottom Creator Caption Shimmer Skeletons */}
@@ -389,6 +409,8 @@ export function SingleReelStage({
   const [streamState, setStreamState] = useState<
     "ready" | "buffering" | "network-error"
   >("ready");
+  const [isSlowBuffering, setIsSlowBuffering] = useState(false);
+  const [streamTimedOut, setStreamTimedOut] = useState(false);
 
   const clipSyncKey = `${clip.id}|${Boolean(clip.is_liked)}|${clip.likes_count}|${Boolean(clip.is_saved)}|${clip.saves_count}|${Boolean(clip.is_reshared)}|${clip.reshares_count ?? 0}|${clip.comments_count}|${Boolean(clip.is_following)}`;
   const [prevClipSyncKey, setPrevClipSyncKey] = useState(clipSyncKey);
@@ -836,6 +858,8 @@ export function SingleReelStage({
     if (!vid) return;
     clearWaitingTimer();
     hlsFallbackActiveRef.current = true;
+    setIsSlowBuffering(false);
+    setStreamTimedOut(false);
     setStreamState("buffering");
     pendingPlayOnCanPlayRef.current = true;
     const fallbackUrl = resolveCdnMediaUrl(
@@ -874,27 +898,37 @@ export function SingleReelStage({
       });
   }, [clearWaitingTimer, clip.cdn_video_src, clip.video_src]);
 
-  // Detect prolonged buffering/stalls (12s timeout or offline) and auto-resume when connection returns
+  // Grace period for slow mobile networks: calm hint at 8s, generous 25s timeout before Retry overlay
   useEffect(() => {
     if (!isActive || streamState !== "buffering") return;
     const isCurrentlyOffline =
       typeof navigator !== "undefined" && !navigator.onLine;
-    const timer = setTimeout(
+    const slowHintTimer = window.setTimeout(() => {
+      setIsSlowBuffering(true);
+    }, 8000);
+    const timeoutTimer = window.setTimeout(
       () => {
         if (typeof navigator !== "undefined" && !navigator.onLine) {
+          setStreamTimedOut(false);
           setStreamState("network-error");
           return;
         }
         const vid = videoRef.current;
         if (vid && vid.readyState < 3 && vid.paused) {
+          setStreamTimedOut(true);
           setStreamState("network-error");
         } else if (vid && vid.readyState >= 3) {
+          setIsSlowBuffering(false);
+          setStreamTimedOut(false);
           setStreamState("ready");
         }
       },
-      isCurrentlyOffline ? 0 : 12000,
+      isCurrentlyOffline ? 0 : 25000,
     );
-    return () => clearTimeout(timer);
+    return () => {
+      window.clearTimeout(slowHintTimer);
+      window.clearTimeout(timeoutTimer);
+    };
   }, [isActive, streamState]);
 
   useEffect(() => {
@@ -1495,6 +1529,8 @@ export function SingleReelStage({
                     vid.readyState < 3 &&
                     !hasEndedRef.current
                   ) {
+                    setIsSlowBuffering(false);
+                    setStreamTimedOut(false);
                     setStreamState("buffering");
                   }
                 }, 450);
@@ -1502,6 +1538,8 @@ export function SingleReelStage({
               onCanPlay={() => {
                 clearWaitingTimer();
                 setIsVideoFrameReady(true);
+                setIsSlowBuffering(false);
+                setStreamTimedOut(false);
                 setStreamState("ready");
                 if (isActive && pendingPlayOnCanPlayRef.current) {
                   pendingPlayOnCanPlayRef.current = false;
@@ -1676,6 +1714,8 @@ export function SingleReelStage({
           {streamState !== "ready" && (
             <VideoStreamStatusOverlay
               status={streamState}
+              isSlowNetwork={streamState === "buffering" && isSlowBuffering}
+              isTimeout={streamState === "network-error" && streamTimedOut}
               scholarName={clip.scholar}
               onRetry={handleRetryVideoStream}
             />
@@ -3101,7 +3141,10 @@ export function HomeFeedView({
     return (
       <div className="relative w-full h-dvh bg-black text-white overflow-hidden select-none">
         <div className="w-full max-w-120 mx-auto h-dvh">
-          <InstagramReelShimmerSlide label="Preparing today's reflections..." />
+          <InstagramReelShimmerSlide
+            label="Preparing today's reflections..."
+            onRetry={() => feedQuery.refetch()}
+          />
         </div>
         <BottomNav activeTab="home" variant="dark" />
       </div>
@@ -3360,7 +3403,10 @@ export function HomeFeedView({
               </button>
             </div>
           ) : (
-            <InstagramReelShimmerSlide label="Loading next 10 reflections..." />
+            <InstagramReelShimmerSlide
+              label="Loading next 10 reflections..."
+              onRetry={() => fetchNextPage()}
+            />
           )
         ) : (
           <div

@@ -106,7 +106,7 @@ export async function fetchCountriesList(): Promise<CountryOption[]> {
   try {
     const response = await axios.get<RestCountryApiItem[]>(
       "https://restcountries.com/v3.1/all?fields=name,cca2,flag",
-      { timeout: 8000 }
+      { timeout: 15000 }
     );
 
     const parsed: CountryOption[] = response.data

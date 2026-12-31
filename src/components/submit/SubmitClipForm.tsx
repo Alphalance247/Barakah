@@ -367,7 +367,7 @@ export function SubmitClipForm() {
           }>("/content/upload-media", {
             method: "POST",
             data: formData,
-            timeout: 120000,
+            timeout: 300000,
           });
           uploadIds.push(uploaded.upload_id);
         }

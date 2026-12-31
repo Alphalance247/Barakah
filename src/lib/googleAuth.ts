@@ -54,7 +54,7 @@ async function resolveGoogleClientId(): Promise<string> {
       "/auth/google/config",
       {
         method: "GET",
-        timeout: 6000,
+        timeout: 20000,
         silentErrorToast: true,
       }
     );

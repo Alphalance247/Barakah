@@ -55,7 +55,7 @@ export default function GoogleOAuthCallbackPage() {
             code_verifier: tx.codeVerifier,
             redirect_uri: tx.redirectUri,
           },
-          timeout: 20000,
+          timeout: 45000,
         });
 
         saveAuthSession(res.access_token ?? null, res.user);
@@ -113,10 +113,10 @@ export default function GoogleOAuthCallbackPage() {
                 <span>Back to Sign In</span>
               </Link>
               <Link
-                href="/welcome"
+                href="/"
                 className="w-full min-h-11 px-4 rounded-full bg-surface-container text-on-surface text-xs leading-4 font-semibold inline-flex items-center justify-center hover:bg-surface-container-high transition-colors"
               >
-                Return to Welcome
+                Return to Feed
               </Link>
             </div>
           </>
