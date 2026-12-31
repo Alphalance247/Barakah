@@ -8,6 +8,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import {
   useInfiniteQuery,
@@ -21,6 +22,7 @@ import { BottomNav } from "@/components/layout/BottomNav";
 import { TopHeader } from "@/components/layout/TopHeader";
 import { resolveCreatorSlug } from "@/components/profile";
 import {
+  BRAND_WATERMARK,
   DAILY_WATCH_LIMIT_OPTIONS,
   MAX_CLIP_DURATION_SECONDS,
   type DailyWatchLimitOption,
@@ -279,12 +281,23 @@ export function SingleReelStage({
   const hlsFallbackActiveRef = useRef(false);
   const waitingTimerRef = useRef<number | null>(null);
   const lastTimeUpdateRef = useRef<number>(-1);
+  const endBumperTimerRef = useRef<number | null>(null);
+  const endBumperActiveRef = useRef(false);
 
   useEffect(() => {
     onClipWatchedRef.current = onClipWatched;
     isActiveRef.current = isActive;
     isMutedRef.current = isMuted;
   }, [onClipWatched, isActive, isMuted]);
+
+  useEffect(() => {
+    return () => {
+      if (endBumperTimerRef.current !== null) {
+        window.clearTimeout(endBumperTimerRef.current);
+        endBumperTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const clearWaitingTimer = useCallback(() => {
     if (waitingTimerRef.current !== null) {
@@ -310,10 +323,50 @@ export function SingleReelStage({
   const [actualDuration, setActualDuration] = useState<number>(
     Math.min(
       clip.duration_seconds || MAX_CLIP_DURATION_SECONDS,
-      MAX_CLIP_DURATION_SECONDS
-    )
+      MAX_CLIP_DURATION_SECONDS,
+    ),
   );
   const [progressPercent, setProgressPercent] = useState(0);
+  const [showEndBumper, setShowEndBumper] = useState(false);
+
+  const clearEndBumper = useCallback(() => {
+    if (endBumperTimerRef.current !== null) {
+      window.clearTimeout(endBumperTimerRef.current);
+      endBumperTimerRef.current = null;
+    }
+    endBumperActiveRef.current = false;
+    setShowEndBumper(false);
+  }, []);
+
+  const triggerEndBumperAndReplay = useCallback(
+    (vid: HTMLVideoElement | null) => {
+      if (!vid || !isActiveRef.current || endBumperActiveRef.current) return;
+      endBumperActiveRef.current = true;
+      hasEndedRef.current = true;
+      setProgressPercent(100);
+      setShowEndBumper(true);
+      vid.pause();
+
+      if (endBumperTimerRef.current !== null) {
+        window.clearTimeout(endBumperTimerRef.current);
+      }
+      endBumperTimerRef.current = window.setTimeout(() => {
+        endBumperTimerRef.current = null;
+        endBumperActiveRef.current = false;
+        setShowEndBumper(false);
+
+        const activeVid = videoRef.current;
+        if (!activeVid || !isActiveRef.current) return;
+        activeVid.currentTime = 0;
+        lastTimeUpdateRef.current = 0;
+        hasEndedRef.current = false;
+        setProgressPercent(0);
+        setIsPlaying(true);
+        activeVid.play().catch(() => {});
+      }, BRAND_WATERMARK.outroDurationMs);
+    },
+    [],
+  );
 
   const [isLiked, setIsLiked] = useState(Boolean(clip.is_liked));
   const [likesCount, setLikesCount] = useState(clip.likes_count);
@@ -368,8 +421,8 @@ export function SingleReelStage({
           setCommentsCount(ev.payload.comments_count);
         }
       },
-      [clip.id]
-    )
+      [clip.id],
+    ),
   );
 
   const syncEffectiveDuration = useCallback((): number => {
@@ -420,17 +473,13 @@ export function SingleReelStage({
           onClipWatchedRef.current(clip.id, clip.slot_index);
         }
 
-        // Enforce strict 3-minute (180s) cutoff or exact video end, then seamlessly auto-replay
+        // Enforce strict 3-minute (180s) cutoff or exact video end, show brief brand bumper, then auto-replay
         if (vid.currentTime >= effDuration - 0.04 && !hasEndedRef.current) {
           if (onClipWatchedRef.current && !hasReportedWatchedRef.current) {
             hasReportedWatchedRef.current = true;
             onClipWatchedRef.current(clip.id, clip.slot_index);
           }
-          vid.currentTime = 0;
-          lastTimeUpdateRef.current = 0;
-          setProgressPercent(0);
-          vid.play().catch(() => {});
-          rafRef.current = requestAnimationFrame(updateProgressLoop);
+          triggerEndBumperAndReplay(vid);
           return;
         }
       }
@@ -444,7 +493,15 @@ export function SingleReelStage({
         rafRef.current = null;
       }
     };
-  }, [isActive, isPlaying, actualDuration, clip.id, clip.slot_index, onClipEndedOrCapped]);
+  }, [
+    isActive,
+    isPlaying,
+    actualDuration,
+    clip.id,
+    clip.slot_index,
+    onClipEndedOrCapped,
+    triggerEndBumperAndReplay,
+  ]);
 
   // Synchronously unmute this active video the moment the user taps/interacts anywhere
   useEffect(() => {
@@ -481,6 +538,11 @@ export function SingleReelStage({
 
   // Sync play/pause STRICTLY when `isActive` changes (never re-triggered by metadata or profile updates)
   useEffect(() => {
+    if (endBumperTimerRef.current !== null) {
+      window.clearTimeout(endBumperTimerRef.current);
+      endBumperTimerRef.current = null;
+    }
+    endBumperActiveRef.current = false;
     const vid = videoRef.current;
     if (!vid) return;
 
@@ -501,6 +563,7 @@ export function SingleReelStage({
       vid
         .play()
         .then(() => {
+          setShowEndBumper(false);
           setIsPlaying(true);
           setIsVideoFrameReady(true);
           if (!vid.muted) {
@@ -585,10 +648,7 @@ export function SingleReelStage({
         onClipWatchedRef.current(clip.id, clip.slot_index);
       }
       if (isActiveRef.current && !vid.paused) {
-        vid.currentTime = 0;
-        lastTimeUpdateRef.current = 0;
-        setProgressPercent(0);
-        vid.play().catch(() => {});
+        triggerEndBumperAndReplay(vid);
       }
       return;
     }
@@ -596,7 +656,7 @@ export function SingleReelStage({
     if (effDuration > 0) {
       const pct = Math.min(
         100,
-        Math.max(0, (vid.currentTime / effDuration) * 100)
+        Math.max(0, (vid.currentTime / effDuration) * 100),
       );
       setProgressPercent(pct >= 99.2 ? 100 : pct);
     }
@@ -610,12 +670,7 @@ export function SingleReelStage({
     }
     const vid = videoRef.current;
     if (isActiveRef.current && vid) {
-      vid.currentTime = 0;
-      lastTimeUpdateRef.current = 0;
-      setProgressPercent(0);
-      hasEndedRef.current = false;
-      setIsPlaying(true);
-      vid.play().catch(() => {});
+      triggerEndBumperAndReplay(vid);
       return;
     }
     hasEndedRef.current = true;
@@ -627,10 +682,11 @@ export function SingleReelStage({
     e.stopPropagation();
     const vid = videoRef.current;
     if (!vid || actualDuration <= 0) return;
+    clearEndBumper();
     const rect = e.currentTarget.getBoundingClientRect();
     const ratio = Math.min(
       1,
-      Math.max(0, (e.clientX - rect.left) / rect.width)
+      Math.max(0, (e.clientX - rect.left) / rect.width),
     );
     const targetTime = ratio * actualDuration;
     vid.currentTime = targetTime;
@@ -646,7 +702,7 @@ export function SingleReelStage({
     setStreamState("buffering");
     pendingPlayOnCanPlayRef.current = true;
     const fallbackUrl = resolveCdnMediaUrl(
-      clip.cdn_video_src || clip.video_src
+      clip.cdn_video_src || clip.video_src,
     );
     if (fallbackUrl) {
       vid.src = fallbackUrl;
@@ -699,7 +755,7 @@ export function SingleReelStage({
           setStreamState("ready");
         }
       },
-      isCurrentlyOffline ? 0 : 12000
+      isCurrentlyOffline ? 0 : 12000,
     );
     return () => clearTimeout(timer);
   }, [isActive, streamState]);
@@ -718,6 +774,22 @@ export function SingleReelStage({
   const handleTogglePlay = () => {
     const vid = videoRef.current;
     if (!vid) return;
+
+    // If tapping while the end-of-clip brand bumper is displayed, replay immediately
+    if (endBumperActiveRef.current) {
+      clearEndBumper();
+      vid.currentTime = 0;
+      lastTimeUpdateRef.current = 0;
+      hasEndedRef.current = false;
+      setProgressPercent(0);
+      vid.muted = isMuted;
+      vid.volume = 1;
+      markSessionAudioUnlocked();
+      setAutoplayMutedByBrowser(false);
+      vid.play().catch(() => {});
+      setIsPlaying(true);
+      return;
+    }
 
     // If the browser enforced muted autoplay on a cold load, first tap turns sound ON
     // immediately instead of pausing the clip.
@@ -755,8 +827,8 @@ export function SingleReelStage({
   const cookieUser = getCookieAuthUser();
   const isOwnUpload = Boolean(
     clip.is_own_upload ||
-      (cookieUser?.username &&
-        cookieUser.username.toLowerCase() === targetScholarSlug.toLowerCase())
+    (cookieUser?.username &&
+      cookieUser.username.toLowerCase() === targetScholarSlug.toLowerCase()),
   );
 
   const likeMutation = useMutation<
@@ -808,7 +880,7 @@ export function SingleReelStage({
       setIsBookmarked(res.is_saved);
       setSavesCount(res.saves_count);
       onShowToast(
-        res.is_saved ? "Saved to your Sanctuary" : "Removed from Saved"
+        res.is_saved ? "Saved to your Sanctuary" : "Removed from Saved",
       );
       queryClient.invalidateQueries({ queryKey: ["saved"] });
       queryClient.invalidateQueries({ queryKey: ["my-profile"] });
@@ -844,7 +916,7 @@ export function SingleReelStage({
       onShowToast(
         res.is_reshared
           ? "Re-shared reflection with your community"
-          : "Removed re-share"
+          : "Removed re-share",
       );
     },
     onError: (_err, ctx) => {
@@ -872,11 +944,15 @@ export function SingleReelStage({
       }),
     onSuccess: (res) => {
       setIsFollowing(res.is_following);
-      syncCreatorFollowInCaches(queryClient, targetScholarSlug, res.is_following);
+      syncCreatorFollowInCaches(
+        queryClient,
+        targetScholarSlug,
+        res.is_following,
+      );
       onShowToast(
         res.is_following
           ? `Following ${clip.scholar}`
-          : `Unfollowed ${clip.scholar}`
+          : `Unfollowed ${clip.scholar}`,
       );
       queryClient.invalidateQueries({ queryKey: ["my-profile"] });
       queryClient.invalidateQueries({ queryKey: ["home-feed", "following"] });
@@ -886,17 +962,19 @@ export function SingleReelStage({
     },
     onError: (_err, ctx) => {
       setIsFollowing(ctx.prevFollowing);
-      syncCreatorFollowInCaches(queryClient, targetScholarSlug, ctx.prevFollowing);
+      syncCreatorFollowInCaches(
+        queryClient,
+        targetScholarSlug,
+        ctx.prevFollowing,
+      );
       onShowToast("Could not update follow status. Please try again.");
     },
   });
 
   const resolvedVideoSrc = resolveCdnMediaUrl(
-    clip.cdn_video_src || clip.video_src
+    clip.cdn_video_src || clip.video_src,
   );
-  const resolvedHlsSrc = clip.hls_url
-    ? resolveCdnMediaUrl(clip.hls_url)
-    : "";
+  const resolvedHlsSrc = clip.hls_url ? resolveCdnMediaUrl(clip.hls_url) : "";
   const resolvedPosterSrc = clip.poster_url
     ? resolveCdnMediaUrl(clip.poster_url)
     : "";
@@ -938,14 +1016,17 @@ export function SingleReelStage({
     (nextIndex: number) => {
       const container = carouselRef.current;
       if (!container || carouselImages.length <= 1) return;
-      const clamped = Math.max(0, Math.min(nextIndex, carouselImages.length - 1));
+      const clamped = Math.max(
+        0,
+        Math.min(nextIndex, carouselImages.length - 1),
+      );
       container.scrollTo({
         left: clamped * container.clientWidth,
         behavior: "smooth",
       });
       setCarouselIndex(clamped);
     },
-    [carouselImages.length]
+    [carouselImages.length],
   );
 
   // Attach Adaptive Multi-Bitrate HLS (native on iOS Safari, hls.js on Chrome/Android/Desktop)
@@ -1040,7 +1121,13 @@ export function SingleReelStage({
         hlsInstance = null;
       }
     };
-  }, [shouldMountVideo, isImagePost, resolvedHlsSrc, resolvedVideoSrc, clearWaitingTimer]);
+  }, [
+    shouldMountVideo,
+    isImagePost,
+    resolvedHlsSrc,
+    resolvedVideoSrc,
+    clearWaitingTimer,
+  ]);
 
   const scholarInitial =
     clip.scholar
@@ -1054,7 +1141,7 @@ export function SingleReelStage({
     if (parts.length <= 2) return parts.join(" ");
     const isHonorific =
       /^(sh\.|dr\.|shaykh|shaykha|sheikh|mufti|ustadh|ustadha|imam|brother|sister)$/i.test(
-        parts[0]
+        parts[0],
       );
     if (isHonorific) {
       return `${parts[0]} ${parts[1]}`;
@@ -1089,7 +1176,11 @@ export function SingleReelStage({
               const el = e.currentTarget;
               if (el.clientWidth > 0) {
                 const idx = Math.round(el.scrollLeft / el.clientWidth);
-                if (idx !== carouselIndex && idx >= 0 && idx < carouselImages.length) {
+                if (
+                  idx !== carouselIndex &&
+                  idx >= 0 &&
+                  idx < carouselImages.length
+                ) {
                   setCarouselIndex(idx);
                 }
               }
@@ -1156,19 +1247,20 @@ export function SingleReelStage({
               <MaterialIcon name="chevron_left" className="text-2xl" />
             </button>
           )}
-          {carouselImages.length > 1 && carouselIndex < carouselImages.length - 1 && (
-            <button
-              type="button"
-              aria-label="Next image"
-              onClick={(e) => {
-                e.stopPropagation();
-                scrollToCarouselSlide(carouselIndex + 1);
-              }}
-              className="hidden sm:flex absolute right-16 top-1/2 -translate-y-1/2 z-30 w-10 h-10 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-md border border-white/15 text-white items-center justify-center transition-all cursor-pointer"
-            >
-              <MaterialIcon name="chevron_right" className="text-2xl" />
-            </button>
-          )}
+          {carouselImages.length > 1 &&
+            carouselIndex < carouselImages.length - 1 && (
+              <button
+                type="button"
+                aria-label="Next image"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  scrollToCarouselSlide(carouselIndex + 1);
+                }}
+                className="hidden sm:flex absolute right-16 top-1/2 -translate-y-1/2 z-30 w-10 h-10 rounded-full bg-black/55 hover:bg-black/75 backdrop-blur-md border border-white/15 text-white items-center justify-center transition-all cursor-pointer"
+              >
+                <MaterialIcon name="chevron_right" className="text-2xl" />
+              </button>
+            )}
 
           {/* Carousel Pagination Dots */}
           {carouselImages.length > 1 && (
@@ -1242,7 +1334,9 @@ export function SingleReelStage({
               poster={clip.poster_url || undefined}
               muted={isMuted}
               playsInline
-              preload={preloadMode ?? (isActive || shouldPreload ? "auto" : "metadata")}
+              preload={
+                preloadMode ?? (isActive || shouldPreload ? "auto" : "metadata")
+              }
               loop={false}
               onLoadedData={() => setIsVideoFrameReady(true)}
               onLoadedMetadata={handleLoadedMetadata}
@@ -1258,7 +1352,12 @@ export function SingleReelStage({
                 clearWaitingTimer();
                 waitingTimerRef.current = window.setTimeout(() => {
                   const vid = videoRef.current;
-                  if (isActiveRef.current && vid && vid.readyState < 3 && !hasEndedRef.current) {
+                  if (
+                    isActiveRef.current &&
+                    vid &&
+                    vid.readyState < 3 &&
+                    !hasEndedRef.current
+                  ) {
                     setStreamState("buffering");
                   }
                 }, 450);
@@ -1287,7 +1386,10 @@ export function SingleReelStage({
                         if (errName === "NotAllowedError" && !isMuted) {
                           vid.muted = true;
                           setAutoplayMutedByBrowser(true);
-                          vid.play().then(() => setIsPlaying(true)).catch(() => {});
+                          vid
+                            .play()
+                            .then(() => setIsPlaying(true))
+                            .catch(() => {});
                         }
                       });
                   }
@@ -1307,7 +1409,12 @@ export function SingleReelStage({
                 clearWaitingTimer();
                 const vid = videoRef.current;
                 // If HLS failed before MP4 fallback ran, seamlessly switch to progressive MP4 instead of erroring
-                if (resolvedHlsSrc && !hlsFallbackActiveRef.current && vid && resolvedVideoSrc) {
+                if (
+                  resolvedHlsSrc &&
+                  !hlsFallbackActiveRef.current &&
+                  vid &&
+                  resolvedVideoSrc
+                ) {
                   hlsFallbackActiveRef.current = true;
                   pendingPlayOnCanPlayRef.current = isActiveRef.current;
                   vid.src = resolvedVideoSrc;
@@ -1345,8 +1452,69 @@ export function SingleReelStage({
             </div>
           )}
 
+          {/* Subtle Instagram/TikTok-style Floating Brand Watermark (dynamic & rebrand-proof) */}
+          {isVideoFrameReady && (
+            <div
+              aria-hidden="true"
+              className="absolute top-14 left-3 z-20 pointer-events-none select-none inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/30 backdrop-blur-sm border border-white/10 opacity-85"
+            >
+              <Image
+                src={BRAND_WATERMARK.logoSrc}
+                alt=""
+                width={16}
+                height={16}
+                className="w-4 h-4 object-contain rounded-full"
+              />
+              <span className="text-[11px] leading-none font-bold tracking-tight text-white/95">
+                {BRAND_WATERMARK.name}
+              </span>
+              {clip.scholar_slug && (
+                <span className="text-[10px] leading-none font-medium text-white/70 max-w-28 truncate">
+                  @{clip.scholar_slug.replace(/^@+/, "")}
+                </span>
+              )}
+            </div>
+          )}
+
+          {/* End-of-Video Branded Outro Bumper (~1.8s before seamless auto-replay) */}
+          <div
+            aria-hidden={!(isActive && showEndBumper)}
+            className={`absolute inset-x-0 top-0 bottom-14 z-25 pointer-events-none flex items-center justify-center bg-black/60 backdrop-blur-md transition-opacity duration-200 ${
+              isActive && showEndBumper ? "opacity-100" : "opacity-0"
+            }`}
+          >
+            <div
+              className={`flex flex-col items-center text-center px-6 transition-transform duration-200 ${
+                isActive && showEndBumper ? "scale-100" : "scale-95"
+              }`}
+            >
+              <div className="w-16 h-16 rounded-full bg-[#0F5C4D] ring-2 ring-[#D4A843]/80 shadow-xl flex items-center justify-center p-2.5 mb-3">
+                <Image
+                  src={BRAND_WATERMARK.logoSrc}
+                  alt={BRAND_WATERMARK.name}
+                  width={44}
+                  height={44}
+                  className="w-full h-full object-contain"
+                />
+              </div>
+              <p className="text-2xl leading-7 font-bold tracking-tight text-[#FAF6EC]">
+                {BRAND_WATERMARK.name}
+              </p>
+              <p className="mt-1 text-xs leading-4 font-medium tracking-wide text-[#E2BE62]">
+                {BRAND_WATERMARK.tagline}
+              </p>
+              {clip.scholar_slug && (
+                <div className="mt-3 px-3 py-1 rounded-full bg-white/10 border border-white/15 text-xs leading-4 font-medium text-white/90">
+                  @{clip.scholar_slug.replace(/^@+/, "")}
+                </div>
+              )}
+            </div>
+          </div>
+
           {/* Optional Fill / Fit Toggle for Landscape, Square, or Fit-framed Clips */}
-          {(!isPortraitVideo || normalizedAspect === "fit" || normalizedAspect === "1:1") &&
+          {(!isPortraitVideo ||
+            normalizedAspect === "fit" ||
+            normalizedAspect === "1:1") &&
             isVideoFrameReady && (
               <button
                 type="button"
@@ -1604,7 +1772,10 @@ export function SingleReelStage({
                 : "bg-black/35 border border-white/10 text-white"
             }`}
           >
-            <MaterialIcon name="repeat" className="text-xl sm:text-2xl drop-shadow-md" />
+            <MaterialIcon
+              name="repeat"
+              className="text-xl sm:text-2xl drop-shadow-md"
+            />
           </div>
           <span
             className={`text-[11px] leading-3.5 mt-0.5 drop-shadow-md font-semibold tracking-tight ${
@@ -1622,7 +1793,10 @@ export function SingleReelStage({
           className="min-w-10 min-h-10 flex flex-col items-center justify-center group focus:outline-none cursor-pointer"
         >
           <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-black/35 backdrop-blur-md border border-white/10 flex items-center justify-center text-white shadow-md active:scale-90 transition-all duration-200">
-            <MaterialIcon name="share" className="text-xl sm:text-2xl drop-shadow-md" />
+            <MaterialIcon
+              name="share"
+              className="text-xl sm:text-2xl drop-shadow-md"
+            />
           </div>
           <span className="text-[11px] leading-3.5 text-white/95 mt-0.5 drop-shadow-md font-medium">
             Share
@@ -1643,7 +1817,10 @@ export function SingleReelStage({
             className="min-w-10 min-h-10 flex flex-col items-center justify-center group focus:outline-none cursor-pointer"
           >
             <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-black/35 backdrop-blur-md border border-white/10 flex items-center justify-center text-white/90 hover:text-white shadow-md active:scale-90 transition-all duration-200">
-              <MaterialIcon name="flag" className="text-xl sm:text-2xl drop-shadow-md" />
+              <MaterialIcon
+                name="flag"
+                className="text-xl sm:text-2xl drop-shadow-md"
+              />
             </div>
             <span className="text-[11px] leading-3.5 text-white/90 mt-0.5 drop-shadow-md font-medium">
               Report
@@ -1756,7 +1933,7 @@ export function SingleReelStage({
                 syncCreatorFollowInCaches(
                   queryClient,
                   targetScholarSlug,
-                  !prevFollowing
+                  !prevFollowing,
                 );
                 followMutation.mutate({ prevFollowing });
               }}
@@ -1893,11 +2070,11 @@ export function HomeFeedView({
   const queryClient = useQueryClient();
 
   const [mode, setMode] = useState<"feed" | "comments" | "caught-up">(
-    initialMode
+    initialMode,
   );
   const [feedTab, setFeedTab] = useState<"following" | "explore">("explore");
   const [activeClipIndex, setActiveClipIndex] = useState<number>(
-    () => savedScrollIndexByTab.explore ?? 0
+    () => savedScrollIndexByTab.explore ?? 0,
   );
   const [activeCommentsClip, setActiveCommentsClip] =
     useState<BackendFeedClip | null>(null);
@@ -1910,7 +2087,7 @@ export function HomeFeedView({
   const isOffline = useSyncExternalStore(
     subscribeOnlineStatus,
     getClientOfflineSnapshot,
-    getServerOfflineSnapshot
+    getServerOfflineSnapshot,
   );
   const [deckVersion, setDeckVersion] = useState(0);
   const [refreshSeedByTab, setRefreshSeedByTab] = useState<
@@ -2001,10 +2178,12 @@ export function HomeFeedView({
     firstPage?.effective_limit ||
     visibleClips.length;
   const totalWatchedToday = isUserAuthenticated()
-    ? (liveWatchedToday ?? lastPage?.watched_today ?? firstPage?.watched_today ?? 0)
+    ? (liveWatchedToday ??
+      lastPage?.watched_today ??
+      firstPage?.watched_today ??
+      0)
     : guestWatchedSlots.length;
-  const resetTimeLabel =
-    firstPage?.reset_time_label ?? "Resets daily at Fajr";
+  const resetTimeLabel = firstPage?.reset_time_label ?? "Resets daily at Fajr";
 
   // Compute and sync target start index cleanly during render (no synchronous setState inside effects)
   const currentTabAlignKey = `${feedTab}:${deckVersion}:${refreshSeedByTab[feedTab] ?? "init"}`;
@@ -2023,9 +2202,9 @@ export function HomeFeedView({
           0,
           rememberedIdx !== null && rememberedIdx < visibleClips.length
             ? rememberedIdx
-            : serverResumeIdx
+            : serverResumeIdx,
         ),
-        visibleClips.length - 1
+        visibleClips.length - 1,
       );
       setActiveClipIndex(startIdx);
     }
@@ -2080,7 +2259,13 @@ export function HomeFeedView({
     return () => {
       window.removeEventListener("online", onOnline);
     };
-  }, [isFeedError, isFetchNextPageError, hasNextPage, refetchFeed, fetchNextPage]);
+  }, [
+    isFeedError,
+    isFetchNextPageError,
+    hasNextPage,
+    refetchFeed,
+    fetchNextPage,
+  ]);
 
   // Proactive Infinite-Scroll Prefetch: fetch next 10 clips as soon as user reaches 3 clips from the end
   useEffect(() => {
@@ -2190,7 +2375,7 @@ export function HomeFeedView({
       if (isRefreshingFeed) return;
       setPullDistance(distance);
     },
-    [isRefreshingFeed]
+    [isRefreshingFeed],
   );
 
   const handleTopPullRelease = useCallback(
@@ -2202,7 +2387,7 @@ export function HomeFeedView({
         setPullDistance(0);
       }
     },
-    [isRefreshingFeed, handlePullToRefresh]
+    [isRefreshingFeed, handlePullToRefresh],
   );
 
   // Idempotent slot-based watched mutation (scrolling back never double-counts)
@@ -2242,7 +2427,7 @@ export function HomeFeedView({
       }
       if (!isUserAuthenticated() && typeof slotIndex === "number") {
         setGuestWatchedSlots((prev) =>
-          prev.includes(slotIndex) ? prev : [...prev, slotIndex]
+          prev.includes(slotIndex) ? prev : [...prev, slotIndex],
         );
       }
       markWatchedMutation.mutate({ clipId, slotIndex });
@@ -2256,8 +2441,12 @@ export function HomeFeedView({
       ) {
         const curLimit = lastPage?.daily_limit ?? firstPage?.daily_limit ?? 30;
         const curEffective =
-          lastPage?.effective_limit ?? firstPage?.effective_limit ?? totalDeckCount;
-        const higherTiers = DAILY_WATCH_LIMIT_OPTIONS.filter((opt) => opt > curLimit);
+          lastPage?.effective_limit ??
+          firstPage?.effective_limit ??
+          totalDeckCount;
+        const higherTiers = DAILY_WATCH_LIMIT_OPTIONS.filter(
+          (opt) => opt > curLimit,
+        );
         const carried = firstPage?.carried_watched_count ?? 0;
         const remainingAfterThis = curEffective - (carried + slotIndex + 1);
         const cycleKey = firstPage?.fajr_cycle_date ?? "today";
@@ -2297,7 +2486,7 @@ export function HomeFeedView({
       firstPage?.carried_watched_count,
       firstPage?.fajr_cycle_date,
       totalDeckCount,
-    ]
+    ],
   );
 
   // Persist +10 quota extension onto backend `DailyWatchSession` and seamlessly append newly unlocked clips below
@@ -2327,20 +2516,24 @@ export function HomeFeedView({
       // append clips 31..40 directly below clip 30 so they continue scrolling DOWN seamlessly.
       if (prevVisibleCount > 0 && feedTab === "explore") {
         const lastLoadedSlot =
-          visibleClips[prevVisibleCount - 1]?.slot_index ?? prevVisibleCount - 1;
+          visibleClips[prevVisibleCount - 1]?.slot_index ??
+          prevVisibleCount - 1;
         const nextCursor = lastLoadedSlot + 1;
 
         try {
-          const appendedPage = await apiRequest<FiniteFeedApiResponse>("/feed", {
-            method: "GET",
-            params: {
-              tab: "explore",
-              cursor: nextCursor,
-              limit: FEED_PAGE_SIZE,
-              refresh_seed: currentRefreshSeed,
-              tz: userTimeZone || undefined,
+          const appendedPage = await apiRequest<FiniteFeedApiResponse>(
+            "/feed",
+            {
+              method: "GET",
+              params: {
+                tab: "explore",
+                cursor: nextCursor,
+                limit: FEED_PAGE_SIZE,
+                refresh_seed: currentRefreshSeed,
+                tz: userTimeZone || undefined,
+              },
             },
-          });
+          );
 
           if (appendedPage.clips.length > 0) {
             queryClient.setQueryData<{
@@ -2375,7 +2568,9 @@ export function HomeFeedView({
               }
             });
             queryClient.invalidateQueries({ queryKey: ["my-profile"] });
-            showToast("Unlocked 10 more beneficial clips — scroll down to continue");
+            showToast(
+              "Unlocked 10 more beneficial clips — scroll down to continue",
+            );
             return;
           }
         } catch {
@@ -2408,7 +2603,7 @@ export function HomeFeedView({
       showToast(
         err instanceof Error
           ? err.message
-          : "Daily extension limit reached — resets at Fajr"
+          : "Daily extension limit reached — resets at Fajr",
       );
     }
   };
@@ -2440,19 +2635,23 @@ export function HomeFeedView({
       // Seamlessly expand today's deck below the viewer's current slot without resetting scroll position
       if (prevVisibleCount > 0 && feedTab === "explore") {
         const lastLoadedSlot =
-          visibleClips[prevVisibleCount - 1]?.slot_index ?? prevVisibleCount - 1;
+          visibleClips[prevVisibleCount - 1]?.slot_index ??
+          prevVisibleCount - 1;
         const nextCursor = lastLoadedSlot + 1;
         try {
-          const appendedPage = await apiRequest<FiniteFeedApiResponse>("/feed", {
-            method: "GET",
-            params: {
-              tab: "explore",
-              cursor: nextCursor,
-              limit: FEED_PAGE_SIZE,
-              refresh_seed: currentRefreshSeed,
-              tz: userTimeZone || undefined,
+          const appendedPage = await apiRequest<FiniteFeedApiResponse>(
+            "/feed",
+            {
+              method: "GET",
+              params: {
+                tab: "explore",
+                cursor: nextCursor,
+                limit: FEED_PAGE_SIZE,
+                refresh_seed: currentRefreshSeed,
+                tz: userTimeZone || undefined,
+              },
             },
-          });
+          );
 
           queryClient.setQueryData<{
             pages: FiniteFeedApiResponse[];
@@ -2493,7 +2692,7 @@ export function HomeFeedView({
       showToast(
         err instanceof Error
           ? err.message
-          : "Could not update your daily limit right now."
+          : "Could not update your daily limit right now.",
       );
     },
   });
@@ -2503,7 +2702,7 @@ export function HomeFeedView({
     lastPage?.daily_limit ?? firstPage?.daily_limit ?? 30;
   const fajrCycleKey = firstPage?.fajr_cycle_date ?? "today";
   const higherLimitOptions = DAILY_WATCH_LIMIT_OPTIONS.filter(
-    (opt) => opt > currentDailyLimit
+    (opt) => opt > currentDailyLimit,
   );
 
   const dismissLimitPromptForToday = useCallback(() => {
@@ -2512,7 +2711,7 @@ export function HomeFeedView({
       try {
         window.sessionStorage.setItem(
           `barakah_limit_prompt:${fajrCycleKey}:${currentDailyLimit}`,
-          "1"
+          "1",
         );
       } catch {
         // Ignore storage errors
@@ -2564,7 +2763,7 @@ export function HomeFeedView({
       handleClipWatched,
       fetchNextPage,
       feedTab,
-    ]
+    ],
   );
 
   const dismissTopicPrompt = useCallback(() => {
@@ -2573,7 +2772,7 @@ export function HomeFeedView({
       try {
         window.localStorage.setItem(
           "barakah_topic_prompt_dismissed_at",
-          String(Date.now())
+          String(Date.now()),
         );
       } catch {
         // Ignore storage errors
@@ -2623,7 +2822,7 @@ export function HomeFeedView({
       try {
         const lastDismissed = Number(
           window.localStorage.getItem("barakah_topic_prompt_dismissed_at") ||
-            "0"
+            "0",
         );
         if (
           Number.isFinite(lastDismissed) &&
@@ -2643,7 +2842,7 @@ export function HomeFeedView({
       const elapsedMs = Date.now() - enteredAt;
       const scrolledClips = Math.max(
         maxScrolledClipRef.current,
-        activeClipIndex
+        activeClipIndex,
       );
       // Instagram/TikTok-style delayed prompt: show once the user has scrolled through 3+ clips
       // (>= 10s on feed) or spent >= 30s actively watching after scrolling past the first clip.
@@ -2790,9 +2989,7 @@ export function HomeFeedView({
             }
             actionHref={feedTab === "following" ? undefined : "/library"}
             onAction={
-              feedTab === "following"
-                ? () => setFeedTab("explore")
-                : undefined
+              feedTab === "following" ? () => setFeedTab("explore") : undefined
             }
           />
         </main>
@@ -2810,7 +3007,9 @@ export function HomeFeedView({
     feedTab === "explore" ? (firstPage?.carried_watched_count ?? 0) : 0;
   const displayTotalQuota =
     feedTab === "explore"
-      ? (lastPage?.effective_limit || firstPage?.effective_limit || totalDeckCount)
+      ? lastPage?.effective_limit ||
+        firstPage?.effective_limit ||
+        totalDeckCount
       : totalDeckCount;
 
   return (
@@ -2821,7 +3020,10 @@ export function HomeFeedView({
           role="status"
           className="fixed top-14 left-1/2 -translate-x-1/2 z-50 px-3.5 py-1.5 rounded-full bg-black/85 backdrop-blur-md border border-white/15 text-white/90 text-[11px] font-medium flex items-center gap-1.5 shadow-lg whitespace-nowrap"
         >
-          <MaterialIcon name="wifi_off" className="text-sm text-secondary-container" />
+          <MaterialIcon
+            name="wifi_off"
+            className="text-sm text-secondary-container"
+          />
           <span>You&apos;re offline — waiting to reconnect</span>
         </div>
       )}
@@ -2917,7 +3119,7 @@ export function HomeFeedView({
                 showToast(
                   tab === "following"
                     ? "Showing creators you follow"
-                    : "Exploring verified reminders"
+                    : "Exploring verified reminders",
                 );
               }}
               onToggleMute={() => setIsMuted((prev) => !prev)}
@@ -2953,7 +3155,8 @@ export function HomeFeedView({
                 Connection interrupted
               </h3>
               <p className="text-base leading-6 text-white/80 mt-1 max-w-xs">
-                We couldn&apos;t load the next reflections. Check your connection and try again.
+                We couldn&apos;t load the next reflections. Check your
+                connection and try again.
               </p>
               <button
                 type="button"
@@ -3028,7 +3231,7 @@ export function HomeFeedView({
         onSaved={(selectedCount) => {
           setShowTopicPromptSheet(false);
           showToast(
-            `Feed personalized with ${selectedCount} topics, alhamdulillah`
+            `Feed personalized with ${selectedCount} topics, alhamdulillah`,
           );
         }}
       />
@@ -3100,7 +3303,9 @@ export function HomeFeedView({
               </span>
               <div
                 className={`grid gap-2 ${
-                  higherLimitOptions.length === 1 ? "grid-cols-1" : "grid-cols-2"
+                  higherLimitOptions.length === 1
+                    ? "grid-cols-1"
+                    : "grid-cols-2"
                 }`}
               >
                 {higherLimitOptions.map((option) => {

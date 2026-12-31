@@ -41,3 +41,15 @@ export type DailyWatchLimitOption = (typeof DAILY_WATCH_LIMIT_OPTIONS)[number];
 export const MIN_ONBOARDING_TOPICS = 3;
 /** Every video uploaded or played in Barakah is capped at 3 minutes (180 seconds) and auto-trimmed if longer */
 export const MAX_CLIP_DURATION_SECONDS = 180;
+
+/**
+ * Single source of truth for the in-player video watermark and end-of-clip branding bumper.
+ * Update name, tagline, and logoSrc here once the Verinoor rebrand & final logo are ready —
+ * every video across the app updates immediately without re-encoding stored S3 masters.
+ */
+export const BRAND_WATERMARK = {
+  name: "Barakah",
+  tagline: "Scroll with benefit",
+  logoSrc: "/images/barakah-logo.png",
+  outroDurationMs: 1800,
+} as const;
