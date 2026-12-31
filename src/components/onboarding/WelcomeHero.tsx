@@ -368,7 +368,7 @@ export function WelcomeHero() {
             and{" "}
             <Link
               className="underline underline-offset-2 text-on-surface-variant hover:text-primary-dark transition-colors"
-              href="/privacy"
+              href="/privacy-policy"
             >
               Privacy Policy
             </Link>

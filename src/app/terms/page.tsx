@@ -94,7 +94,7 @@ const TERMS_SECTIONS: LegalSection[] = [
     title: "10. Changes to These Terms & Contact",
     paragraphs: [
       "We may update these Terms of Service from time to time. When we make material changes, we will update the effective date at the top of this page. Continued use of Verinoor after updates take effect constitutes acceptance of the revised Terms.",
-      "Questions about these Terms, copyright notices, or moderation appeals can be directed to our support team via the contact options provided in the app.",
+      "Questions about these Terms, copyright notices, or moderation appeals can be sent to our support team at al.moshood017@gmail.com.",
     ],
   },
 ];
@@ -169,7 +169,7 @@ export default function TermsOfServicePage() {
           <p className="text-sm text-on-surface-variant">
             Also review our{" "}
             <Link
-              href="/privacy"
+              href="/privacy-policy"
               className="font-semibold text-primary-dark underline underline-offset-2"
             >
               Privacy Policy

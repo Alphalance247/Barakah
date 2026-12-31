@@ -1468,7 +1468,7 @@ export function ProfileView() {
 
               {/* Privacy Policy */}
               <Link
-                href="/privacy"
+                href="/privacy-policy"
                 className="w-full min-h-12 flex items-center justify-between py-2.5 px-1 hover:bg-surface-container-low transition-colors rounded-lg text-left"
               >
                 <div className="flex items-center gap-3 min-w-0">

@@ -736,7 +736,7 @@ export function AuthForm({ initialMode = "signup" }: AuthFormProps) {
             </Link>{" "}
             and{" "}
             <Link
-              href="/privacy"
+              href="/privacy-policy"
               className="underline underline-offset-2 text-on-surface-variant hover:text-primary-dark transition-colors"
             >
               Privacy Policy

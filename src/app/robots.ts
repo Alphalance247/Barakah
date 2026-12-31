@@ -17,7 +17,9 @@ export default function robots(): MetadataRoute.Robots {
           "/creator/",
           "/guidelines",
           "/terms",
+          "/terms-of-service",
           "/privacy",
+          "/privacy-policy",
         ],
         disallow: [
           "/api/",
