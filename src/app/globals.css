@@ -2,7 +2,7 @@
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
 }
 
 :root[data-theme="light"],
@@ -83,73 +83,6 @@
   --color-text-muted: #3f4945;
   --color-success: #2e7d5b;
   --color-error: #ba1a1a;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --surface: #0c1512;
-    --surface-dim: #09110e;
-    --surface-bright: #14211c;
-    --surface-container-lowest: #14211c;
-    --surface-container-low: #172721;
-    --surface-container: #1b2e27;
-    --surface-container-high: #21372f;
-    --surface-container-highest: #284138;
-    --surface-variant: #1b2e27;
-    --on-surface: #eaf2ee;
-    --on-surface-variant: #9db0a8;
-    --inverse-surface: #24332f;
-    --inverse-on-surface: #e3f5ee;
-    --outline: #6f7975;
-    --outline-variant: #2f423b;
-
-    --primary: #4fb596;
-    --on-primary: #062119;
-    --primary-container: #4fb596;
-    --on-primary-container: #062119;
-    --inverse-primary: #0f5c4d;
-    --primary-fixed: #214d40;
-    --primary-fixed-dim: #4fb596;
-    --on-primary-fixed: #eaf2ee;
-    --on-primary-fixed-variant: #8fd4c1;
-
-    --secondary: #e2be62;
-    --on-secondary: #1f1600;
-    --secondary-container: #e2be62;
-    --on-secondary-container: #1f1600;
-    --secondary-fixed: #3b2e0c;
-    --secondary-fixed-dim: #e2be62;
-    --on-secondary-fixed: #ffdf9f;
-    --on-secondary-fixed-variant: #f0cc75;
-
-    --tertiary: #5cc49a;
-    --on-tertiary: #062119;
-    --tertiary-container: #005e3f;
-    --on-tertiary-container: #a4f3ca;
-    --tertiary-fixed: #1b4d39;
-    --on-tertiary-fixed: #a4f3ca;
-    --on-tertiary-fixed-variant: #88d6af;
-
-    --error: #f2877f;
-    --on-error: #2b0907;
-    --error-container: #5c1916;
-    --on-error-container: #ffdad6;
-
-    --background: #0c1512;
-    --on-background: #eaf2ee;
-
-    --color-primary: #4fb596;
-    --color-primary-dark: #4fb596;
-    --color-primary-scrim: #0a4439;
-    --color-accent: #e2be62;
-    --color-background: #0c1512;
-    --color-surface: #14211c;
-    --color-soft-tint: #1b2e27;
-    --color-text: #eaf2ee;
-    --color-text-muted: #9db0a8;
-    --color-success: #5cc49a;
-    --color-error: #f2877f;
-  }
 }
 
 [data-theme="dark"] {

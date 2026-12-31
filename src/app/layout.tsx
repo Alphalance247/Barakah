@@ -72,15 +72,12 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#ecfdf7" },
-    { media: "(prefers-color-scheme: dark)", color: "#0C1512" },
-  ],
+  themeColor: "#ecfdf7",
   width: "device-width",
   initialScale: 1,
 };
 
-const THEME_INIT_SCRIPT = `(function(){try{var saved=localStorage.getItem("barakah-theme");var meta=document.querySelector('meta[name="color-scheme"]');if(saved==="light"||saved==="dark"){document.documentElement.setAttribute("data-theme",saved);if(meta)meta.setAttribute("content",saved);}else{document.documentElement.removeAttribute("data-theme");if(meta)meta.setAttribute("content","light dark");}}catch(e){}})();`;
+const THEME_INIT_SCRIPT = `(function(){try{var saved=localStorage.getItem("barakah-theme");var mode=saved==="dark"?"dark":"light";document.documentElement.setAttribute("data-theme",mode);var meta=document.querySelector('meta[name="color-scheme"]');if(meta)meta.setAttribute("content",mode);}catch(e){document.documentElement.setAttribute("data-theme","light");}})();`;
 
 export default function RootLayout({
   children,
@@ -91,11 +88,12 @@ export default function RootLayout({
     <html
       lang="en"
       dir="ltr"
+      data-theme="light"
       suppressHydrationWarning
       className={`${plusJakartaSans.variable} ${inter.variable} ${amiri.variable} h-full antialiased`}
     >
       <head>
-        <meta name="color-scheme" content="light dark" />
+        <meta name="color-scheme" content="light" />
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body className="min-h-full flex flex-col bg-surface text-on-surface selection:bg-primary-fixed selection:text-on-primary-fixed">

@@ -114,7 +114,7 @@ function formatCompactCount(count: number): string {
 export function ProfileView() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { theme, preference, toggleTheme, setThemePreference } = useTheme();
+  const { theme, toggleTheme } = useTheme();
   const { isInstalled, triggerInstall } = usePwaInstall();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
@@ -1254,24 +1254,13 @@ export function ProfileView() {
                       Dark mode
                     </span>
                     <span className="text-xs leading-4 text-on-surface-variant">
-                      {preference === "system"
-                        ? `Auto (${theme === "dark" ? "Dark" : "Light"})`
-                        : theme === "dark"
-                          ? "Dark theme enabled"
-                          : "Light theme enabled"}
+                      {theme === "dark"
+                        ? "Dark theme enabled"
+                        : "Light theme (default)"}
                     </span>
                   </div>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
-                  {preference !== "system" && (
-                    <button
-                      type="button"
-                      onClick={() => setThemePreference("system")}
-                      className="px-2.5 py-1 rounded-full bg-surface-container text-[11px] leading-4 font-medium text-on-surface-variant hover:text-primary-dark transition-colors cursor-pointer"
-                    >
-                      Auto
-                    </button>
-                  )}
                   <button
                     aria-checked={theme === "dark"}
                     aria-label="Toggle dark mode"
