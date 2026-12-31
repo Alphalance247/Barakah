@@ -48,8 +48,8 @@ export const MAX_CLIP_DURATION_SECONDS = 180;
  * every video across the app updates immediately without re-encoding stored S3 masters.
  */
 export const BRAND_WATERMARK = {
-  name: "Barakah",
+  name: "Verinoor",
   tagline: "Scroll with benefit",
-  logoSrc: "/images/barakah-logo.png",
+  logoSrc: "/images/verinoor-mark.png",
   outroDurationMs: 1800,
 } as const;

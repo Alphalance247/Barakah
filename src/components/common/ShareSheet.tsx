@@ -186,7 +186,7 @@ export function ShareSheet({
   }, []);
 
   const shareUrl = payload?.url || "";
-  const shareTitle = payload?.title || "Barakah — Verified Islamic Reflection";
+  const shareTitle = payload?.title || "Verinoor — Verified Islamic Reflection";
   const shareCreator = payload?.creatorName || "";
   const shareKind = payload?.kind ?? "video";
   const copyState =
@@ -196,10 +196,10 @@ export function ShareSheet({
 
   const shareMessage =
     shareKind === "profile"
-      ? `Explore ${shareTitle} on Barakah — verified Islamic reminders and reflections.`
+      ? `Explore ${shareTitle} on Verinoor — verified Islamic reminders and reflections.`
       : shareCreator
-        ? `“${shareTitle}” — ${shareCreator} on Barakah`
-        : `${shareTitle} on Barakah`;
+        ? `“${shareTitle}” — ${shareCreator} on Verinoor`
+        : `${shareTitle} on Verinoor`;
 
   const shareMessageWithUrl = `${shareMessage}\n${shareUrl}`;
 
@@ -259,7 +259,7 @@ export function ShareSheet({
   const encodedFull = encodeURIComponent(shareMessageWithUrl);
   const encodedSubject = encodeURIComponent(
     shareKind === "profile"
-      ? `${shareTitle} on Barakah`
+      ? `${shareTitle} on Verinoor`
       : `Islamic Reflection: ${shareTitle}`
   );
 
@@ -490,8 +490,8 @@ export function ShareSheet({
                 ) : (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
-                    src="/icons/icon-192.png?v=3"
-                    alt="Barakah"
+                    src="/icons/icon-192.png?v=4"
+                    alt="Verinoor"
                     className="w-10 h-10 rounded-lg object-cover"
                   />
                 )}

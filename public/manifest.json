@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "Barakah — Scroll with benefit",
-  "short_name": "Barakah",
-  "description": "Verified Islamic reminders and lectures, nothing else.",
+  "name": "Verinoor — Verified Islamic Reflections",
+  "short_name": "Verinoor",
+  "description": "Verified Islamic short videos, reminders, and lectures — calm, finite, and built to leave your heart at peace.",
   "start_url": "/?source=pwa",
   "scope": "/",
   "display": "standalone",
@@ -13,25 +13,25 @@
   "categories": ["education", "lifestyle"],
   "icons": [
     {
-      "src": "/icons/icon-192.png?v=3",
+      "src": "/icons/icon-192.png?v=4",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/icon-512.png?v=3",
+      "src": "/icons/icon-512.png?v=4",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/icon-192-maskable.png?v=3",
+      "src": "/icons/icon-192-maskable.png?v=4",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "maskable"
     },
     {
-      "src": "/icons/icon-512-maskable.png?v=3",
+      "src": "/icons/icon-512-maskable.png?v=4",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"

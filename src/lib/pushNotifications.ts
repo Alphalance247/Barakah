@@ -105,7 +105,7 @@ export async function subscribeDeviceToPush(): Promise<PushSubscribeResult> {
         ok: false,
         reason: "denied",
         message:
-          "Notifications are blocked in your browser settings. Allow notifications for Barakah to enable them.",
+          "Notifications are blocked in your browser settings. Allow notifications for Verinoor to enable them.",
       };
     }
 

@@ -297,7 +297,7 @@ export function ProtectedRoute({
       <div className="min-h-screen flex items-center justify-center bg-surface text-on-surface">
         <LoadingSpinnerState
           title="Redirecting to Sign In..."
-          description="Taking you to your Barakah sanctuary login."
+          description="Taking you to your Verinoor sanctuary login."
         />
       </div>
     );

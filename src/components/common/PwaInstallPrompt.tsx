@@ -86,7 +86,7 @@ export function PwaInstallPrompt() {
       {/* Compact 1-tap "Install App" pill on the Home Feed (triggers direct download/install) */}
       {shouldShowPrompt && isFeedRoute && (
         <aside
-          aria-label="Install Barakah App"
+          aria-label="Install Verinoor App"
           className="fixed top-13 inset-x-0 z-40 px-3 flex justify-center pointer-events-none"
         >
           <div className="pointer-events-auto inline-flex items-center gap-1.5 pl-1.5 pr-1 py-1 rounded-full bg-black/75 backdrop-blur-md border border-white/15 shadow-lg text-white">
@@ -98,7 +98,7 @@ export function PwaInstallPrompt() {
               className="inline-flex items-center gap-2 pl-0.5 pr-2 py-1 rounded-full hover:bg-white/10 active:scale-95 transition-all cursor-pointer"
             >
               <img
-                src="/icons/icon-192.png?v=3"
+                src="/icons/icon-192.png?v=4"
                 alt=""
                 className="w-6 h-6 rounded-full shrink-0 object-cover"
               />
@@ -121,20 +121,20 @@ export function PwaInstallPrompt() {
       {/* Calm, non-intrusive Install Barakah banner on Library / Saved / Profile / Welcome */}
       {shouldShowPrompt && !isFeedRoute && (
         <aside
-          aria-label="Install Barakah App"
+          aria-label="Install Verinoor App"
           className={`fixed inset-x-0 z-40 px-3 pointer-events-none ${
             hasBottomNav ? "bottom-16" : "bottom-4"
           }`}
         >
           <div className="pointer-events-auto max-w-112 mx-auto rounded-2xl bg-surface-container-lowest/96 backdrop-blur-md border border-surface-container-high shadow-lg px-3.5 py-2.5 flex items-center gap-3">
             <img
-              src="/icons/icon-192.png?v=3"
-              alt="Barakah icon"
+              src="/icons/icon-192.png?v=4"
+              alt="Verinoor icon"
               className="w-10 h-10 rounded-xl shrink-0 border border-surface-container-high/60 object-cover"
             />
             <div className="flex-1 min-w-0">
               <p className="text-sm leading-5 font-semibold text-on-surface truncate">
-                Install Barakah App
+                Install Verinoor App
               </p>
               <p className="text-xs leading-4 text-on-surface-variant truncate">
                 Open directly from your home screen
@@ -201,8 +201,8 @@ export function PwaInstallPrompt() {
         <div className="flex flex-col gap-4">
           <div className="flex items-center gap-3">
             <img
-              src="/icons/icon-192.png?v=3"
-              alt="Barakah App Icon"
+              src="/icons/icon-192.png?v=4"
+              alt="Verinoor App Icon"
               className="w-12 h-12 rounded-2xl border border-surface-container-high/60 shrink-0"
             />
             <div className="min-w-0">
@@ -210,7 +210,7 @@ export function PwaInstallPrompt() {
                 id="install-barakah-guide-title"
                 className="text-lg leading-6 font-bold text-on-surface"
               >
-                Install Barakah App
+                Install Verinoor App
               </h1>
               <p className="text-xs leading-4 text-on-surface-variant">
                 Add to your home screen for a full-screen experience
@@ -319,7 +319,7 @@ export function PwaInstallPrompt() {
                 </span>
                 <span>
                   Tap <strong>Install app</strong> (or{" "}
-                  <strong>Add to Home screen</strong>) to launch Barakah like a
+                  <strong>Add to Home screen</strong>) to launch Verinoor like a
                   native app.
                 </span>
               </li>

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-const DEFAULT_PROD_SITE_URL = "https://barakah-i.vercel.app";
+const DEFAULT_PROD_SITE_URL = "https://verinoor.com";
 const DEFAULT_DEV_SITE_URL = "http://localhost:3000";
 const DEFAULT_DEV_BACKEND_ORIGIN = "http://localhost:8000";
 const DEFAULT_PROD_BACKEND_ORIGIN =
@@ -151,36 +151,36 @@ export async function buildClipMetadata(clipId: string): Promise<Metadata> {
 
   if (!clip) {
     return {
-      title: "Barakah — Verified Islamic Reflections",
+      title: "Verinoor — Verified Islamic Reflections",
       description:
-        "Watch calm, verified Islamic reminders and reflections on Barakah.",
+        "Watch calm, verified Islamic reminders and reflections on Verinoor.",
       openGraph: {
-        title: "Barakah — Verified Islamic Reflections",
+        title: "Verinoor — Verified Islamic Reflections",
         description:
-          "Watch calm, verified Islamic reminders and reflections on Barakah.",
-        siteName: "Barakah",
+          "Watch calm, verified Islamic reminders and reflections on Verinoor.",
+        siteName: "Verinoor",
         type: "website",
         images: [
           {
             url: `${siteUrl}/opengraph-image`,
             width: 1200,
             height: 630,
-            alt: "Barakah — Scroll with benefit",
+            alt: "Verinoor — Scroll with benefit",
           },
         ],
       },
       twitter: {
         card: "summary_large_image",
-        title: "Barakah — Verified Islamic Reflections",
+        title: "Verinoor — Verified Islamic Reflections",
         description:
-          "Watch calm, verified Islamic reminders and reflections on Barakah.",
+          "Watch calm, verified Islamic reminders and reflections on Verinoor.",
         images: [`${siteUrl}/opengraph-image`],
       },
     };
   }
 
   const clipTitle = truncateText(clip.title || "Beneficial Reflection", 72);
-  const ogTitle = `${clipTitle} — ${clip.scholar} on Barakah`;
+  const ogTitle = `${clipTitle} — ${clip.scholar} on Verinoor`;
 
   const metaParts: string[] = [];
   if (clip.media_type === "VIDEO" && clip.duration_label) {
@@ -192,17 +192,17 @@ export async function buildClipMetadata(clipId: string): Promise<Metadata> {
   const captionSnippet =
     clip.caption && clip.caption.toLowerCase() !== clip.title.toLowerCase()
       ? truncateText(clip.caption, 130)
-      : "Watch this verified Islamic reflection on Barakah.";
+      : "Watch this verified Islamic reflection on Verinoor.";
   const ogDescription =
     metaParts.length > 0
       ? `${metaParts.join(" • ")} — ${captionSnippet}`
       : captionSnippet;
 
   const canonicalUrl = `${siteUrl}/clip/${encodeURIComponent(clip.id)}`;
-  const ogImageUrl = `${siteUrl}/api/og/clip/${encodeURIComponent(clip.id)}?v=2`;
+  const ogImageUrl = `${siteUrl}/api/og/clip/${encodeURIComponent(clip.id)}?v=3`;
 
   return {
-    title: `${clipTitle} | Barakah`,
+    title: clipTitle,
     description: ogDescription,
     alternates: {
       canonical: canonicalUrl,
@@ -211,7 +211,7 @@ export async function buildClipMetadata(clipId: string): Promise<Metadata> {
       title: ogTitle,
       description: ogDescription,
       url: canonicalUrl,
-      siteName: "Barakah",
+      siteName: "Verinoor",
       type: "article",
       images: [
         {
@@ -239,22 +239,22 @@ export async function buildCreatorMetadata(
 
   if (!creator) {
     return {
-      title: `@${username} | Barakah`,
-      description: "Verified Islamic reminders and reflections on Barakah.",
+      title: `@${username}`,
+      description: "Verified Islamic reminders and reflections on Verinoor.",
     };
   }
 
-  const title = `${creator.name} (@${creator.username}) on Barakah`;
+  const title = `${creator.name} (@${creator.username}) on Verinoor`;
   const description = truncateText(
     creator.bio ||
-      `Explore verified Islamic reflections and reminders shared by ${creator.name} on Barakah.`,
+      `Explore verified Islamic reflections and reminders shared by ${creator.name} on Verinoor.`,
     160
   );
   const canonicalUrl = `${siteUrl}/creator/${encodeURIComponent(creator.username)}`;
-  const ogImageUrl = `${siteUrl}/api/og/creator/${encodeURIComponent(creator.username)}?v=2`;
+  const ogImageUrl = `${siteUrl}/api/og/creator/${encodeURIComponent(creator.username)}?v=3`;
 
   return {
-    title: `${creator.name} (@${creator.username}) | Barakah`,
+    title: `${creator.name} (@${creator.username})`,
     description,
     alternates: {
       canonical: canonicalUrl,
@@ -263,7 +263,7 @@ export async function buildCreatorMetadata(
       title,
       description,
       url: canonicalUrl,
-      siteName: "Barakah",
+      siteName: "Verinoor",
       type: "profile",
       images: [
         {

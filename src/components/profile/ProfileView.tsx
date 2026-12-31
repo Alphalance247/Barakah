@@ -153,7 +153,7 @@ export function ProfileView() {
     cookieUser?.specialty || "Tadabbur"
   );
   const [institution, setInstitution] = useState(
-    cookieUser?.institution || "Barakah Sanctuary"
+    cookieUser?.institution || "Verinoor Sanctuary"
   );
   const [badgeTitle, setBadgeTitle] = useState(
     cookieUser?.badge_title || ""
@@ -246,7 +246,7 @@ export function ProfileView() {
     setUsernameInput(p.username);
     setBio(p.bio);
     setSpecialty(p.specialty || "Tadabbur");
-    setInstitution(p.institution || "Barakah Sanctuary");
+    setInstitution(p.institution || "Verinoor Sanctuary");
     setBadgeTitle(p.badge_title || "Verified Creator • Tadabbur");
     setNotificationsEnabled(Boolean(p.notifications_enabled));
     const cleanAvatar = sanitizeAvatarUrl(p.avatar_url);
@@ -579,12 +579,12 @@ export function ProfileView() {
         <div className="h-16 px-4 max-w-120 mx-auto flex items-center justify-between">
           <Link href="/feed" className="flex items-center gap-2">
             <img
-              alt="Barakah App Logo"
-              className="h-8 w-auto object-contain"
-              src="/images/barakah-logo.png"
+              alt="Verinoor App Logo"
+              className="h-8 w-8 object-contain"
+              src="/images/verinoor-mark.png"
             />
             <span className="text-lg leading-6 text-primary-dark font-bold tracking-tight">
-              Barakah
+              Verinoor
             </span>
           </Link>
           <div className="flex items-center gap-2">
@@ -781,7 +781,7 @@ export function ProfileView() {
                       value={institution}
                       onChange={(e) => setInstitution(e.target.value)}
                       className="w-full min-h-12 px-3.5 py-2 rounded-xl bg-surface-container-lowest text-base text-on-surface focus:outline-none"
-                      placeholder="e.g. Barakah Sanctuary"
+                      placeholder="e.g. Verinoor Sanctuary"
                     />
                   </div>
                 </div>
@@ -1391,14 +1391,14 @@ export function ProfileView() {
                 </Link>
               )}
 
-              {/* Install Barakah App (PWA) */}
+              {/* Install Verinoor App (PWA) */}
               <button
                 type="button"
                 disabled={isInstalled}
                 onClick={async () => {
                   const outcome = await triggerInstall();
                   if (outcome === "accepted") {
-                    triggerToast("Barakah app installed, alhamdulillah!");
+                    triggerToast("Verinoor app installed, alhamdulillah!");
                   }
                 }}
                 className="w-full min-h-12 flex items-center justify-between py-2.5 px-1 hover:bg-surface-container-low transition-colors rounded-lg text-left cursor-pointer disabled:cursor-default disabled:hover:bg-transparent"
@@ -1412,7 +1412,7 @@ export function ProfileView() {
                   </div>
                   <div className="flex flex-col min-w-0">
                     <span className="text-base leading-6 text-on-surface font-medium">
-                      {isInstalled ? "Barakah App Installed" : "Install Barakah App"}
+                      {isInstalled ? "Verinoor App Installed" : "Install Verinoor App"}
                     </span>
                     <span className="text-xs leading-4 text-on-surface-variant">
                       {isInstalled
@@ -1780,7 +1780,7 @@ export function ProfileView() {
               </h3>
               <p className="text-xs leading-4.5 text-on-surface-variant">
                 &ldquo;{clipPendingDelete.title}&rdquo; will be taken down
-                straight away and will no longer appear anywhere on Barakah.
+                straight away and will no longer appear anywhere on Verinoor.
                 You can restore it within 30 days if you change your mind.
               </p>
             </div>
@@ -1860,7 +1860,7 @@ export function ProfileView() {
                 id="logout-confirm-title"
                 className="text-lg leading-6 font-bold text-on-surface"
               >
-                Log out of Barakah?
+                Log out of Verinoor?
               </h3>
               <p className="text-xs leading-4.5 text-on-surface-variant">
                 Your saved collections, daily reflection reminders, and mindful

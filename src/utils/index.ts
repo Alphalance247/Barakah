@@ -23,5 +23,5 @@ export function formatBarakahDownloadFilename(
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/(^-|-$)/g, "");
-  return `barakah-${cleanCreator}-${cleanTitle}.mp4`;
+  return `verinoor-${cleanCreator}-${cleanTitle}.mp4`;
 }

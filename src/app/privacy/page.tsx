@@ -3,9 +3,12 @@ import type { Metadata } from "next";
 import { MaterialIcon } from "@/components/common/MaterialIcon";
 
 export const metadata: Metadata = {
-  title: "Privacy Policy — Barakah",
+  title: "Privacy Policy",
   description:
-    "How Barakah collects, uses, protects, and lets you delete your personal information — with zero ad tracking or data brokers.",
+    "How Verinoor collects, uses, protects, and lets you delete your personal information — with zero ad tracking or data brokers.",
+  alternates: {
+    canonical: "/privacy",
+  },
 };
 
 interface PrivacySection {
@@ -19,7 +22,7 @@ const PRIVACY_SECTIONS: PrivacySection[] = [
     id: "commitment",
     title: "1. Our Privacy Promise",
     paragraphs: [
-      "Barakah is built as a calm, ad-free Islamic sanctuary. We do not sell your personal information, we do not run third-party advertising trackers, and we collect only the information reasonably necessary to run your account, personalize your finite daily feed, and keep uploaded content safe and verified.",
+      "Verinoor is built as a calm, ad-free Islamic sanctuary. We do not sell your personal information, we do not run third-party advertising trackers, and we collect only the information reasonably necessary to run your account, personalize your finite daily feed, and keep uploaded content safe and verified.",
     ],
   },
   {
@@ -43,7 +46,7 @@ const PRIVACY_SECTIONS: PrivacySection[] = [
     id: "cookies",
     title: "4. Cookies & Local Storage",
     paragraphs: [
-      "Barakah uses strictly necessary first-party cookies — including an HttpOnly, Secure session cookie for authentication and lightweight cookies/local storage for guest browsing, theme preference, and dismissing optional prompts.",
+      "Verinoor uses strictly necessary first-party cookies — including an HttpOnly, Secure session cookie for authentication and lightweight cookies/local storage for guest browsing, theme preference, and dismissing optional prompts.",
       "We do not use cross-site advertising cookies, behavioral ad pixels, or invasive social tracking scripts.",
     ],
   },
@@ -51,7 +54,7 @@ const PRIVACY_SECTIONS: PrivacySection[] = [
     id: "service-providers",
     title: "5. Infrastructure & Trusted Service Providers",
     paragraphs: [
-      "To operate Barakah reliably, we rely on vetted infrastructure providers for cloud hosting, managed PostgreSQL databases, object storage and CDN delivery, transactional email delivery (verification & password-reset codes), Google Sign-In authentication (if you choose it), and paid-tier automated AI content moderation for uploaded clips.",
+      "To operate Verinoor reliably, we rely on vetted infrastructure providers for cloud hosting, managed PostgreSQL databases, object storage and CDN delivery, transactional email delivery (verification & password-reset codes), Google Sign-In authentication (if you choose it), and paid-tier automated AI content moderation for uploaded clips.",
       "These providers process data solely on our behalf to deliver the Service and are not permitted to sell your personal information.",
     ],
   },
@@ -76,21 +79,21 @@ const PRIVACY_SECTIONS: PrivacySection[] = [
     title: "8. Your Rights & Choices",
     paragraphs: [
       "Depending on where you live, you have the right to access, correct, update, or delete your personal data, update your topic preferences, or withdraw consent for optional features. Most of these controls are available directly inside your Profile settings.",
-      "You may also browse Barakah's public feed and topic library as a guest without providing an email address.",
+      "You may also browse Verinoor's public feed and topic library as a guest without providing an email address.",
     ],
   },
   {
     id: "children",
     title: "9. Children's Privacy",
     paragraphs: [
-      "Barakah is not intended for children under 13 without parental consent, and we do not knowingly collect personal data from children under 13. If you believe a child has created an account without consent, please contact us so we can promptly remove the account.",
+      "Verinoor is not intended for children under 13 without parental consent, and we do not knowingly collect personal data from children under 13. If you believe a child has created an account without consent, please contact us so we can promptly remove the account.",
     ],
   },
   {
     id: "updates",
     title: "10. Updates to This Policy & Contact",
     paragraphs: [
-      "We may update this Privacy Policy as Barakah evolves. Material changes will be reflected by updating the effective date at the top of this page.",
+      "We may update this Privacy Policy as Verinoor evolves. Material changes will be reflected by updating the effective date at the top of this page.",
       "If you have any privacy questions or data removal requests, please reach out through our support contact channels in the app.",
     ],
   },
@@ -131,7 +134,7 @@ export default function PrivacyPolicyPage() {
             </span>
           </div>
           <h1 className="text-2xl font-bold text-on-surface">
-            Barakah Privacy Policy
+            Verinoor Privacy Policy
           </h1>
           <p className="text-base leading-7 text-on-surface-variant">
             Your privacy is an amanah (trust). Here is a plain-language

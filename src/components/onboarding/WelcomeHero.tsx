@@ -92,10 +92,10 @@ export function WelcomeHero() {
     return (
       <main className="flex-1 flex flex-col items-center justify-center w-full min-h-screen bg-surface text-on-surface px-5">
         <div className="flex flex-col items-center gap-3">
-          <div className="w-20 h-20 rounded-full bg-surface-container-lowest shadow-md flex items-center justify-center p-3">
+          <div className="w-20 h-20 rounded-full bg-surface-container-lowest shadow-md flex items-center justify-center p-2.5">
             <Image
-              alt="Barakah App Logo"
-              src="/images/barakah-logo.png"
+              alt="Verinoor App Logo"
+              src="/images/verinoor-mark.png"
               width={64}
               height={64}
               className="w-full h-full object-contain"
@@ -158,10 +158,10 @@ export function WelcomeHero() {
             {/* Logo Mark Wrapper with Soft Ambient Glow */}
             <div className="relative mb-3 flex items-center justify-center">
               <div className="absolute -inset-3 rounded-full bg-primary-fixed/40 blur-xl" />
-              <div className="relative w-20 h-20 rounded-full bg-surface-container-lowest shadow-md flex items-center justify-center p-3">
+              <div className="relative w-20 h-20 rounded-full bg-surface-container-lowest shadow-md flex items-center justify-center p-2.5">
                 <Image
-                  alt="Barakah App Logo"
-                  src="/images/barakah-logo.png"
+                  alt="Verinoor App Logo"
+                  src="/images/verinoor-mark.png"
                   width={64}
                   height={64}
                   className="w-full h-full object-contain"
@@ -172,7 +172,7 @@ export function WelcomeHero() {
 
             {/* App Title */}
             <h1 className="text-[26px] leading-8.5 font-bold tracking-[-0.01em] text-on-surface">
-              Barakah
+              Verinoor
             </h1>
 
             {/* Arabic Subtitle Calligraphy Script */}
@@ -352,7 +352,7 @@ export function WelcomeHero() {
               className="mt-4 min-h-11 px-4 rounded-full bg-surface-container text-primary-dark hover:bg-surface-container-high transition-colors inline-flex items-center gap-1.5 text-xs leading-4 font-semibold cursor-pointer"
             >
               <MdDownload size={16} className="shrink-0" />
-              <span>Install Barakah App</span>
+              <span>Install Verinoor App</span>
             </button>
           )}
 

@@ -29,55 +29,135 @@ const SITE_URL = getSiteUrl();
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
-  applicationName: "Barakah",
-  title: "Barakah — Scroll with benefit",
+  applicationName: "Verinoor",
+  title: {
+    default: "Verinoor — Verified Islamic Short Videos & Reflections",
+    template: "%s | Verinoor",
+  },
   description:
-    "Verified Islamic reminders and lectures, nothing else. A calm, finite short-video and lecture app built to leave you feeling benefited.",
+    "Verified Islamic reminders, Qur'an reflections, and beneficial lectures — nothing else. A calm, finite short-video sanctuary built to leave your heart at peace.",
+  keywords: [
+    "Verinoor",
+    "verified Islamic videos",
+    "Islamic short videos",
+    "Islamic reminders",
+    "Quran reflections",
+    "halal reels",
+    "Islamic lectures",
+    "daily duas",
+    "tadabbur",
+    "mindful Muslim app",
+  ],
+  authors: [{ name: "Verinoor", url: SITE_URL }],
+  creator: "Verinoor",
+  publisher: "Verinoor",
+  category: "Education",
+  alternates: {
+    canonical: "/",
+  },
+  robots: {
+    index: true,
+    follow: true,
+    googleBot: {
+      index: true,
+      follow: true,
+      "max-video-preview": -1,
+      "max-image-preview": "large",
+      "max-snippet": -1,
+    },
+  },
   manifest: "/manifest.json",
   openGraph: {
     type: "website",
-    siteName: "Barakah",
+    locale: "en_US",
+    siteName: "Verinoor",
     url: SITE_URL,
-    title: "Barakah — Scroll with benefit",
+    title: "Verinoor — Verified Islamic Short Videos & Reflections",
     description:
-      "Verified Islamic reminders and lectures, nothing else. A calm, finite short-video and lecture app built to leave you feeling benefited.",
+      "Verified Islamic reminders, Qur'an reflections, and beneficial lectures — calm, finite, and built to leave your heart at peace.",
     images: [
       {
         url: "/opengraph-image",
         width: 1200,
         height: 630,
-        alt: "Barakah — Verified Islamic reminders and reflections",
+        alt: "Verinoor — Verified Islamic reminders and reflections",
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
-    title: "Barakah — Scroll with benefit",
+    title: "Verinoor — Verified Islamic Short Videos & Reflections",
     description:
-      "Verified Islamic reminders and lectures, nothing else. A calm, finite short-video and lecture app built to leave you feeling benefited.",
+      "Verified Islamic reminders, Qur'an reflections, and beneficial lectures — calm, finite, and built to leave your heart at peace.",
     images: ["/opengraph-image"],
   },
   appleWebApp: {
     capable: true,
-    title: "Barakah",
+    title: "Verinoor",
     statusBarStyle: "default",
   },
   icons: {
     icon: [
-      { url: "/icons/icon-192.png?v=3", sizes: "192x192", type: "image/png" },
-      { url: "/icons/icon-512.png?v=3", sizes: "512x512", type: "image/png" },
+      { url: "/favicon.ico?v=4", sizes: "any" },
+      { url: "/icons/icon-192.png?v=4", sizes: "192x192", type: "image/png" },
+      { url: "/icons/icon-512.png?v=4", sizes: "512x512", type: "image/png" },
     ],
-    apple: [{ url: "/icons/icon-192.png?v=3", sizes: "180x180", type: "image/png" }],
+    shortcut: [{ url: "/favicon.ico?v=4" }],
+    apple: [
+      {
+        url: "/icons/apple-touch-icon.png?v=4",
+        sizes: "180x180",
+        type: "image/png",
+      },
+    ],
   },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#ecfdf7",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#FAF6EC" },
+    { media: "(prefers-color-scheme: dark)", color: "#0C1512" },
+  ],
   width: "device-width",
   initialScale: 1,
 };
 
+// Keep existing theme storage key so returning users keep their light/dark preference seamlessly
 const THEME_INIT_SCRIPT = `(function(){try{var saved=localStorage.getItem("barakah-theme");var mode=saved==="dark"?"dark":"light";document.documentElement.setAttribute("data-theme",mode);var meta=document.querySelector('meta[name="color-scheme"]');if(meta)meta.setAttribute("content",mode);}catch(e){document.documentElement.setAttribute("data-theme","light");}})();`;
+
+const STRUCTURED_DATA = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      "@id": `${SITE_URL}/#organization`,
+      name: "Verinoor",
+      url: SITE_URL,
+      logo: {
+        "@type": "ImageObject",
+        url: `${SITE_URL}/icons/icon-512.png?v=4`,
+        width: 512,
+        height: 512,
+      },
+      description:
+        "A calm, verified Islamic short-video and reflection platform built to leave you feeling benefited rather than drained.",
+    },
+    {
+      "@type": "WebSite",
+      "@id": `${SITE_URL}/#website`,
+      name: "Verinoor",
+      url: SITE_URL,
+      publisher: {
+        "@id": `${SITE_URL}/#organization`,
+      },
+      potentialAction: {
+        "@type": "SearchAction",
+        target: `${SITE_URL}/library?q={search_term_string}`,
+        "query-input": "required name=search_term_string",
+      },
+    },
+  ],
+};
 
 export default function RootLayout({
   children,
@@ -95,6 +175,10 @@ export default function RootLayout({
       <head>
         <meta name="color-scheme" content="light" />
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(STRUCTURED_DATA) }}
+        />
       </head>
       <body className="min-h-full flex flex-col bg-surface text-on-surface selection:bg-primary-fixed selection:text-on-primary-fixed">
         <QueryProvider>{children}</QueryProvider>

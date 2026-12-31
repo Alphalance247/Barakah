@@ -1,5 +1,15 @@
 import Link from "next/link";
+import type { Metadata } from "next";
 import { MaterialIcon } from "@/components/common/MaterialIcon";
+
+export const metadata: Metadata = {
+  title: "Community Guidelines",
+  description:
+    "How Verinoor keeps every Islamic short video, photo post, and reflection calm, verified, and respectful.",
+  alternates: {
+    canonical: "/guidelines",
+  },
+};
 
 interface GuidelineRule {
   id: string;
@@ -13,14 +23,14 @@ const GUIDELINES: GuidelineRule[] = [
     id: "not_islamic",
     title: "Strictly Islamic-Integrated Content",
     summary:
-      "Barakah exclusively hosts beneficial Islamic reminders, Quran & Hadith reflections, lectures, and Islamic graphics. Generic secular motivation, non-beneficial speech, or unrelated images are not permitted.",
+      "Verinoor exclusively hosts beneficial Islamic reminders, Quran & Hadith reflections, lectures, and Islamic graphics. Generic secular motivation, non-beneficial speech, or unrelated images are not permitted.",
     tip: "Ensure every video and every image in a carousel clearly connects to Islamic knowledge, remembrance, or worship — not just the caption.",
   },
   {
     id: "music",
     title: "No Songs or Musical Instruments",
     summary:
-      "Songs (whether secular or religious/musical videos) and audible musical instruments—including beats, synths, or strings—are not allowed on Barakah.",
+      "Songs (whether secular or religious/musical videos) and audible musical instruments—including beats, synths, or strings—are not allowed on Verinoor.",
     tip: "Beneficial spoken Islamic reminders, Quran recitation, natural ambient sound, and gentle wordless background humming under speech are welcome.",
   },
   {
@@ -41,7 +51,7 @@ const GUIDELINES: GuidelineRule[] = [
     id: "nudity",
     title: "No Explicit or Adult Content",
     summary:
-      "Nudity or sexually suggestive imagery is strictly prohibited on Barakah and may result in an account strike.",
+      "Nudity or sexually suggestive imagery is strictly prohibited on Verinoor and may result in an account strike.",
     tip: "Ensure every frame and thumbnail is completely appropriate for a family-friendly Islamic platform.",
   },
   {
@@ -119,7 +129,7 @@ export default function CommunityGuidelinesPage() {
             className="min-h-12 px-3 inline-flex items-center gap-2 rounded-full text-on-surface-variant hover:text-on-surface transition-colors"
           >
             <MaterialIcon name="arrow_back" className="text-xl" />
-            <span className="text-base font-medium">Back to Barakah</span>
+            <span className="text-base font-medium">Back to Verinoor</span>
           </Link>
           <span className="text-base font-bold text-primary-dark">
             Community Guidelines
@@ -133,10 +143,10 @@ export default function CommunityGuidelinesPage() {
             <MaterialIcon name="verified_user" filled className="text-2xl" />
           </div>
           <h1 className="text-2xl font-bold text-on-surface">
-            Barakah Community Guidelines
+            Verinoor Community Guidelines
           </h1>
           <p className="text-base leading-7 text-on-surface-variant">
-            Every upload on Barakah goes through an automated safety and
+            Every upload on Verinoor goes through an automated safety and
             guidelines check before going live. Whenever a possible issue is
             found, a human reviewer always confirms the decision before a
             submission is rejected or any strike is issued — and you can always

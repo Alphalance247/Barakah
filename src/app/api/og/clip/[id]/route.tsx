@@ -87,12 +87,12 @@ export async function GET(
     ? clampText(
         clip.caption && clip.caption.toLowerCase() !== clip.title.toLowerCase()
           ? clip.caption
-          : "A calm, verified Islamic reminder shared from Barakah Sanctuary.",
+          : "A calm, verified Islamic reminder shared from Verinoor.",
         135
       )
-    : "Verified Islamic reminders and lectures, nothing else. Watch on Barakah.";
+    : "Verified Islamic reminders and lectures, nothing else. Watch on Verinoor.";
   const topic = clip?.topic_label || "Islamic Reflection";
-  const scholar = clip?.scholar || "Barakah Sanctuary";
+  const scholar = clip?.scholar || "Verinoor";
   const durationLabel =
     clip?.media_type === "VIDEO" ? clip.duration_label || "1:00" : "Photo";
   const isVideo = !clip || clip.media_type === "VIDEO";
@@ -177,7 +177,7 @@ export async function GET(
             }}
           />
 
-          {/* Top-Right Compact Barakah Brand Badge */}
+          {/* Top-Right Compact Verinoor Brand Badge */}
           <div
             style={{
               position: "absolute",
@@ -196,7 +196,7 @@ export async function GET(
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={logoSrc}
-                alt="Barakah"
+                alt="Verinoor"
                 width={32}
                 height={32}
                 style={{ borderRadius: "8px" }}
@@ -210,7 +210,7 @@ export async function GET(
                 letterSpacing: "-0.01em",
               }}
             >
-              Barakah
+              Verinoor
             </span>
           </div>
 
@@ -341,14 +341,14 @@ export async function GET(
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={logoSrc}
-                alt="Barakah"
+                alt="Verinoor"
                 width={56}
                 height={56}
                 style={{ borderRadius: "14px" }}
               />
             )}
             <span style={{ fontSize: "32px", fontWeight: 700, color: "#FAF6EC" }}>
-              Barakah
+              Verinoor
             </span>
           </div>
           <div
@@ -427,7 +427,7 @@ export async function GET(
               fontWeight: 700,
             }}
           >
-            <span>{isVideo ? `▶ ${durationLabel}` : "View on Barakah"}</span>
+            <span>{isVideo ? `▶ ${durationLabel}` : "View on Verinoor"}</span>
           </div>
         </div>
       </div>

@@ -269,7 +269,7 @@ export function ModerationReviewQueue() {
             </Link>
             <div className="min-w-0">
               <h1 className="text-lg font-bold text-on-surface truncate">
-                Barakah Moderation Queue
+                Verinoor Moderation Queue
               </h1>
               <p className="text-xs text-on-surface-variant">
                 {tasksQuery.data?.total_open ?? 0} open items · J/K to move

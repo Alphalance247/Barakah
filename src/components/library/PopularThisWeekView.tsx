@@ -155,7 +155,7 @@ export function PopularThisWeekView() {
     if (typeof navigator !== "undefined" && navigator.share) {
       try {
         await navigator.share({
-          title: "Popular This Week — Barakah",
+          title: "Popular This Week — Verinoor",
           text: "The most beneficial and shared reminders over the past 7 days, verified authentic.",
           url: shareUrl,
         });

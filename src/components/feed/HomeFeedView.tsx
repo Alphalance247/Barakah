@@ -1456,15 +1456,17 @@ export function SingleReelStage({
           {isVideoFrameReady && (
             <div
               aria-hidden="true"
-              className="absolute top-14 left-3 z-20 pointer-events-none select-none inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/30 backdrop-blur-sm border border-white/10 opacity-85"
+              className="absolute top-14 left-3 z-20 pointer-events-none select-none inline-flex items-center gap-1.5 pl-1.5 pr-2.5 py-1 rounded-full bg-black/35 backdrop-blur-sm border border-white/12 opacity-90"
             >
-              <Image
-                src={BRAND_WATERMARK.logoSrc}
-                alt=""
-                width={16}
-                height={16}
-                className="w-4 h-4 object-contain rounded-full"
-              />
+              <span className="w-5 h-5 rounded-full bg-[#FAF6EC] flex items-center justify-center p-0.5 shrink-0">
+                <Image
+                  src={BRAND_WATERMARK.logoSrc}
+                  alt=""
+                  width={16}
+                  height={16}
+                  className="w-full h-full object-contain"
+                />
+              </span>
               <span className="text-[11px] leading-none font-bold tracking-tight text-white/95">
                 {BRAND_WATERMARK.name}
               </span>
@@ -1488,12 +1490,12 @@ export function SingleReelStage({
                 isActive && showEndBumper ? "scale-100" : "scale-95"
               }`}
             >
-              <div className="w-16 h-16 rounded-full bg-[#0F5C4D] ring-2 ring-[#D4A843]/80 shadow-xl flex items-center justify-center p-2.5 mb-3">
+              <div className="w-18 h-18 rounded-full bg-[#FAF6EC] ring-2 ring-[#D4A843]/90 shadow-xl flex items-center justify-center p-2.5 mb-3">
                 <Image
                   src={BRAND_WATERMARK.logoSrc}
                   alt={BRAND_WATERMARK.name}
-                  width={44}
-                  height={44}
+                  width={52}
+                  height={52}
                   className="w-full h-full object-contain"
                 />
               </div>

@@ -115,7 +115,7 @@ export function VerificationProgressView({
           </h2>
           <p className="text-base leading-6 text-on-surface-variant max-w-md">
             &ldquo;{title}&rdquo; passed our checks and is now available on
-            Barakah.
+            Verinoor.
           </p>
         </div>
         <div className="w-full flex flex-col sm:flex-row gap-3 pt-2">
@@ -248,7 +248,7 @@ export function VerificationProgressView({
     },
     {
       key: "content_review",
-      label: "Checking Barakah guidelines",
+      label: "Checking Verinoor guidelines",
       description: "Reviewing visuals, audio, and caption for Islamic content",
       state: "pending" as const,
       median_seconds: 15,

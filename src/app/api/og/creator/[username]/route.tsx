@@ -97,11 +97,11 @@ export async function GET(
     creator?.avatar_url
   );
 
-  const displayName = clampText(creator?.name || cleanHandle || "Barakah Member", 34);
+  const displayName = clampText(creator?.name || cleanHandle || "Verinoor Member", 34);
   const handle = `@${creator?.username || cleanHandle}`;
   const bio = clampText(
     creator?.bio ||
-      "Sharing verified Islamic reminders, reflections, and beneficial knowledge on Barakah.",
+      "Sharing verified Islamic reminders, reflections, and beneficial knowledge on Verinoor.",
     130
   );
   const clipsCount = creator?.clips_count ?? 0;
@@ -152,7 +152,7 @@ export async function GET(
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={logoSrc}
-                alt="Barakah"
+                alt="Verinoor"
                 width={50}
                 height={50}
                 style={{ borderRadius: "14px" }}
@@ -166,7 +166,7 @@ export async function GET(
                 letterSpacing: "-0.01em",
               }}
             >
-              Barakah
+              Verinoor
             </span>
           </div>
 
@@ -382,7 +382,7 @@ export async function GET(
           }}
         >
           <span style={{ fontSize: "20px", color: "#A9D5C6", fontWeight: 500 }}>
-            barakah-i.vercel.app/creator/{creator?.username || cleanHandle}
+            verinoor.com/creator/{creator?.username || cleanHandle}
           </span>
           <div
             style={{

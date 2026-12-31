@@ -716,7 +716,7 @@ export function AuthForm({ initialMode = "signup" }: AuthFormProps) {
           </div>
           <p className="text-[13px] leading-4.5 text-on-surface-variant">
             <span>
-              {isSignup ? "Already have an account?" : "New to Barakah?"}
+              {isSignup ? "Already have an account?" : "New to Verinoor?"}
             </span>
             <button
               onClick={() => handleModeSwitch(!isSignup)}

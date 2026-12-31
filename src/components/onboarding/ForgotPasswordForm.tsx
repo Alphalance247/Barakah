@@ -65,12 +65,17 @@ export function ForgotPasswordForm() {
           >
             <MaterialIcon name="arrow_back" className="text-xl" />
           </Link>
-          <div className="flex items-center gap-1.5 opacity-80">
-            <MaterialIcon name="spa" className="text-primary-container text-lg"
-              style={{ fontVariationSettings: "'FILL' 1" }}
-             />
+          <div className="flex items-center gap-2">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/images/verinoor-mark.png"
+              alt="Verinoor"
+              width={24}
+              height={24}
+              className="w-6 h-6 object-contain"
+            />
             <span className="text-lg leading-6 font-semibold text-primary-dark tracking-wide">
-              Barakah
+              Verinoor
             </span>
           </div>
           <div aria-hidden="true" className="w-12 h-12" />

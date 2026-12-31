@@ -85,8 +85,8 @@ export default function GoogleOAuthCallbackPage() {
       <div className="w-full max-w-sm rounded-3xl bg-surface-container-lowest p-6 shadow-md border border-surface-container-high/60 flex flex-col items-center text-center gap-4">
         <div className="w-16 h-16 rounded-full bg-surface-container-low shadow-2xs flex items-center justify-center p-2.5">
           <Image
-            alt="Barakah App Logo"
-            src="/images/barakah-logo.png"
+            alt="Verinoor App Logo"
+            src="/images/verinoor-mark.png"
             width={52}
             height={52}
             className="w-full h-full object-contain"
@@ -128,7 +128,7 @@ export default function GoogleOAuthCallbackPage() {
                 Signing you in with Google...
               </h1>
               <p className="text-sm leading-5 text-on-surface-variant">
-                Preparing your Barakah sanctuary
+                Preparing your Verinoor sanctuary
               </p>
             </div>
           </>

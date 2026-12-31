@@ -194,7 +194,7 @@ export function SubmitClipForm() {
             setPickerError(
               `Video automatically trimmed from ${formatDurationSeconds(
                 rawSeconds
-              )} to the 03:00 (3-minute) Barakah maximum.`
+              )} to the 03:00 (3-minute) Verinoor maximum.`
             );
           }
         };
@@ -1349,13 +1349,13 @@ export function SubmitClipForm() {
                 <span>
                   {submitClipMutation.isPending
                     ? uploadProgressNote || "Uploading & Submitting..."
-                    : "Share to Barakah"}
+                    : "Share to Verinoor"}
                 </span>
               </button>
               <div className="flex items-center justify-center gap-1.5 text-center text-outline">
                 <MaterialIcon name="lock" className="text-sm" />
                 <span className="text-[11px] leading-3.5 font-medium">
-                  Checked privately before publishing on Barakah
+                  Checked privately before publishing on Verinoor
                 </span>
               </div>
             </div>

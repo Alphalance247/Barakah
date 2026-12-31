@@ -3,9 +3,12 @@ import type { Metadata } from "next";
 import { MaterialIcon } from "@/components/common/MaterialIcon";
 
 export const metadata: Metadata = {
-  title: "Terms of Service — Barakah",
+  title: "Terms of Service",
   description:
-    "Terms of Service governing your use of Barakah, a calm and verified Islamic short-video and lecture sanctuary.",
+    "Terms of Service governing your use of Verinoor, a calm and verified Islamic short-video and lecture sanctuary.",
+  alternates: {
+    canonical: "/terms",
+  },
 };
 
 interface LegalSection {
@@ -19,15 +22,15 @@ const TERMS_SECTIONS: LegalSection[] = [
     id: "acceptance",
     title: "1. Acceptance of Terms",
     paragraphs: [
-      "Welcome to Barakah. By accessing, browsing, or creating an account on our website, Progressive Web App (PWA), or related services (collectively, the \"Service\"), you agree to be bound by these Terms of Service and our Privacy Policy.",
+      "Welcome to Verinoor. By accessing, browsing, or creating an account on our website, Progressive Web App (PWA), or related services (collectively, the \"Service\"), you agree to be bound by these Terms of Service and our Privacy Policy.",
       "If you do not agree to these Terms, please do not use the Service. You must be at least 13 years old (or the minimum digital consent age in your jurisdiction) to create an account. If you are under 18, you represent that you have permission from a parent or legal guardian.",
     ],
   },
   {
     id: "service",
-    title: "2. About Barakah & Intentional Use",
+    title: "2. About Verinoor & Intentional Use",
     paragraphs: [
-      "Barakah is an Islamic short-video, lecture, and reflection platform designed to help users spend time with verified, beneficial reminders rather than endless algorithmic feeds.",
+      "Verinoor is an Islamic short-video, lecture, and reflection platform designed to help users spend time with verified, beneficial reminders rather than endless algorithmic feeds.",
       "Certain features — such as our finite daily watch limit (which resets daily at Fajr), automated content safety checks, and human scholar/moderator reviews — are core parts of the Service and may evolve as we improve the platform.",
     ],
   },
@@ -43,7 +46,7 @@ const TERMS_SECTIONS: LegalSection[] = [
     id: "user-content",
     title: "4. User Uploads, Licensing & Moderation",
     paragraphs: [
-      "You retain ownership of any original video, audio, image, caption, or comment (\"User Content\") you submit to Barakah. By uploading User Content, you grant Barakah a worldwide, non-exclusive, royalty-free license to host, store, transcode, trim (for clips exceeding our maximum duration cap), display, and distribute your content solely to operate and promote the Service.",
+      "You retain ownership of any original video, audio, image, caption, or comment (\"User Content\") you submit to Verinoor. By uploading User Content, you grant Verinoor a worldwide, non-exclusive, royalty-free license to host, store, transcode, trim (for clips exceeding our maximum duration cap), display, and distribute your content solely to operate and promote the Service.",
       "You represent that you own or have all necessary permissions and rights to share any content you upload, including proper attribution to the original speaker, reciter, or source.",
       "All uploads enter private quarantine and undergo automated AI safety review and/or human moderation before becoming public. We may reject, remove, or limit content that violates our Community Guidelines, and repeated or severe violations may result in account strikes or suspension.",
     ],
@@ -60,15 +63,15 @@ const TERMS_SECTIONS: LegalSection[] = [
     id: "ip",
     title: "6. Intellectual Property & Copyright",
     paragraphs: [
-      "The Barakah brand, interface design, logos, software, and curated platform assets are owned by Barakah or its licensors and protected by applicable intellectual property laws.",
-      "We respect the intellectual property rights of speakers, scholars, publishers, and creators. If you believe content on Barakah infringes your copyright, please contact us with the specific clip link and proof of ownership so we can promptly review and remove it.",
+      "The Verinoor brand, interface design, logos, software, and curated platform assets are owned by Verinoor or its licensors and protected by applicable intellectual property laws.",
+      "We respect the intellectual property rights of speakers, scholars, publishers, and creators. If you believe content on Verinoor infringes your copyright, please contact us with the specific clip link and proof of ownership so we can promptly review and remove it.",
     ],
   },
   {
     id: "disclaimers",
     title: "7. Educational Purpose & Disclaimers",
     paragraphs: [
-      "Content on Barakah is provided for general spiritual reflection and Islamic educational benefit. It does not constitute a formal personal religious ruling (fatwa), legal advice, medical advice, or professional counseling. For personal rulings or sensitive matters, always consult a qualified local scholar or licensed professional.",
+      "Content on Verinoor is provided for general spiritual reflection and Islamic educational benefit. It does not constitute a formal personal religious ruling (fatwa), legal advice, medical advice, or professional counseling. For personal rulings or sensitive matters, always consult a qualified local scholar or licensed professional.",
       "The Service is provided on an \"as is\" and \"as available\" basis without warranties of any kind, whether express or implied, including uninterrupted availability or error-free operation.",
     ],
   },
@@ -76,7 +79,7 @@ const TERMS_SECTIONS: LegalSection[] = [
     id: "liability",
     title: "8. Limitation of Liability",
     paragraphs: [
-      "To the maximum extent permitted by applicable law, Barakah and its team, contributors, and service providers shall not be liable for any indirect, incidental, special, consequential, or punitive damages, or any loss of data, revenue, or goodwill arising out of your use of or inability to use the Service.",
+      "To the maximum extent permitted by applicable law, Verinoor and its team, contributors, and service providers shall not be liable for any indirect, incidental, special, consequential, or punitive damages, or any loss of data, revenue, or goodwill arising out of your use of or inability to use the Service.",
     ],
   },
   {
@@ -90,7 +93,7 @@ const TERMS_SECTIONS: LegalSection[] = [
     id: "changes",
     title: "10. Changes to These Terms & Contact",
     paragraphs: [
-      "We may update these Terms of Service from time to time. When we make material changes, we will update the effective date at the top of this page. Continued use of Barakah after updates take effect constitutes acceptance of the revised Terms.",
+      "We may update these Terms of Service from time to time. When we make material changes, we will update the effective date at the top of this page. Continued use of Verinoor after updates take effect constitutes acceptance of the revised Terms.",
       "Questions about these Terms, copyright notices, or moderation appeals can be directed to our support team via the contact options provided in the app.",
     ],
   },
@@ -131,10 +134,10 @@ export default function TermsOfServicePage() {
             </span>
           </div>
           <h1 className="text-2xl font-bold text-on-surface">
-            Barakah Terms of Service
+            Verinoor Terms of Service
           </h1>
           <p className="text-base leading-7 text-on-surface-variant">
-            These terms outline the rules for using Barakah, sharing beneficial
+            These terms outline the rules for using Verinoor, sharing beneficial
             Islamic reminders, and keeping our sanctuary calm, verified, and
             respectful for everyone.
           </p>

@@ -1,5 +1,5 @@
 export const SITE_CONFIG = {
-  name: "Barakah",
+  name: "Verinoor",
   tagline: "Scroll with benefit.",
   description: "Verified Islamic reminders and lectures, nothing else.",
   sessionClipLimit: 20,

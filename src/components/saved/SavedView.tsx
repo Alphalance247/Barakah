@@ -351,12 +351,12 @@ export function SavedView() {
         <div className="h-16 px-4 max-w-120 mx-auto flex items-center justify-between">
           <Link href="/feed" className="flex items-center gap-2">
             <img
-              alt="Barakah App Logo"
+              alt="Verinoor App Logo"
               className="h-8 w-8 rounded-lg object-contain"
-              src="/images/barakah-logo.png"
+              src="/images/verinoor-mark.png"
             />
             <span className="text-lg leading-6 text-primary-dark font-bold tracking-tight">
-              Barakah
+              Verinoor
             </span>
           </Link>
           <div className="flex items-center gap-2">

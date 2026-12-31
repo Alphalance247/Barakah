@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 export const runtime = "nodejs";
-export const alt = "Barakah — Verified Islamic reminders and reflections";
+export const alt = "Verinoor — Verified Islamic reminders and reflections";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -69,7 +69,7 @@ export default async function OpenGraphImage() {
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={logoSrc}
-                alt="Barakah"
+                alt="Verinoor"
                 width={76}
                 height={76}
                 style={{
@@ -92,7 +92,7 @@ export default async function OpenGraphImage() {
                   fontWeight: 700,
                 }}
               >
-                B
+                V
               </div>
             )}
             <div style={{ display: "flex", flexDirection: "column" }}>
@@ -104,7 +104,7 @@ export default async function OpenGraphImage() {
                   letterSpacing: "-0.02em",
                 }}
               >
-                Barakah
+                Verinoor
               </span>
               <span
                 style={{
@@ -203,7 +203,7 @@ export default async function OpenGraphImage() {
               fontWeight: 600,
             }}
           >
-            barakah-i.vercel.app
+            verinoor.com
           </div>
         </div>
       </div>
