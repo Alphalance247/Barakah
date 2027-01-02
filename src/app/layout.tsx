@@ -114,16 +114,14 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#FAF6EC" },
-    { media: "(prefers-color-scheme: dark)", color: "#0C1512" },
-  ],
+  themeColor: "#ecfdf7",
   width: "device-width",
   initialScale: 1,
 };
 
-// Keep existing theme storage key so returning users keep their light/dark preference seamlessly
-const THEME_INIT_SCRIPT = `(function(){try{var saved=localStorage.getItem("barakah-theme");var mode=saved==="dark"?"dark":"light";document.documentElement.setAttribute("data-theme",mode);var meta=document.querySelector('meta[name="color-scheme"]');if(meta)meta.setAttribute("content",mode);}catch(e){document.documentElement.setAttribute("data-theme","light");}})();`;
+// Keep existing theme storage key so returning users keep their light/dark preference seamlessly.
+// Use `only light` when in Light Mode to opt out of Chromium / Samsung Internet Force-Dark inversion.
+const THEME_INIT_SCRIPT = `(function(){try{var saved=localStorage.getItem("barakah-theme");var mode=saved==="dark"?"dark":"light";var scheme=mode==="dark"?"dark":"only light";document.documentElement.setAttribute("data-theme",mode);document.documentElement.style.colorScheme=scheme;var meta=document.querySelector('meta[name="color-scheme"]');if(meta)meta.setAttribute("content",scheme);var sup=document.querySelector('meta[name="supported-color-schemes"]');if(sup)sup.setAttribute("content",scheme);var tc=document.querySelector('meta[name="theme-color"]');if(tc)tc.setAttribute("content",mode==="dark"?"#0c1512":"#ecfdf7");}catch(e){document.documentElement.setAttribute("data-theme","light");document.documentElement.style.colorScheme="only light";}})();`;
 
 const STRUCTURED_DATA = {
   "@context": "https://schema.org",
@@ -173,7 +171,9 @@ export default function RootLayout({
       className={`${plusJakartaSans.variable} ${inter.variable} ${amiri.variable} h-full antialiased`}
     >
       <head>
-        <meta name="color-scheme" content="light" />
+        <meta name="color-scheme" content="only light" />
+        <meta name="supported-color-schemes" content="only light" />
+        <meta name="darkreader-lock" />
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         <script
           type="application/ld+json"

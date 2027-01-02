@@ -11,7 +11,7 @@ export function TopHeader({ title }: TopHeaderProps) {
   return (
     <header className="fixed top-0 inset-x-0 z-50 bg-surface/85 backdrop-blur-xl shadow-[0_1px_12px_rgba(15,30,27,0.03)]">
       <div className="h-16 px-4 max-w-120 mx-auto flex items-center justify-between">
-        <Link href="/feed" className="min-h-12 flex items-center gap-2">
+        <Link href="/" className="min-h-12 flex items-center gap-2">
           <img
             alt="Verinoor App Logo"
             className="h-8 w-8 rounded-lg object-contain"

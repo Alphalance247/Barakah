@@ -2,12 +2,13 @@
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 :root {
-  color-scheme: light;
+  color-scheme: only light;
 }
 
 :root[data-theme="light"],
+:root:has(> head > meta[name="color-scheme"][content="only light"]),
 :root:has(> head > meta[name="color-scheme"][content="light"]) {
-  color-scheme: light;
+  color-scheme: only light;
 }
 
 :root[data-theme="dark"],

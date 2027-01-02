@@ -29,11 +29,29 @@ function getServerThemeSnapshot(): ThemeMode {
 
 function applyThemeToDocument(mode: ThemeMode) {
   if (typeof document === "undefined") return;
+  const scheme = mode === "dark" ? "dark" : "only light";
   document.documentElement.setAttribute("data-theme", mode);
+  document.documentElement.style.colorScheme = scheme;
+
   const meta = document.querySelector<HTMLMetaElement>(
     'meta[name="color-scheme"]'
   );
-  if (meta) meta.setAttribute("content", mode);
+  if (meta) meta.setAttribute("content", scheme);
+
+  const supportedMeta = document.querySelector<HTMLMetaElement>(
+    'meta[name="supported-color-schemes"]'
+  );
+  if (supportedMeta) supportedMeta.setAttribute("content", scheme);
+
+  const themeColorMeta = document.querySelector<HTMLMetaElement>(
+    'meta[name="theme-color"]'
+  );
+  if (themeColorMeta) {
+    themeColorMeta.setAttribute(
+      "content",
+      mode === "dark" ? "#0c1512" : "#ecfdf7"
+    );
+  }
 }
 
 function subscribeTheme(onStoreChange: () => void): () => void {
