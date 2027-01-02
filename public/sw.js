@@ -2,7 +2,7 @@
 // Enables reliable cross-browser PWA installability, Web Push notifications,
 // and clean WebAPK updates without caching authenticated API responses or video streams.
 
-const SW_VERSION = "verinoor-pwa-v5";
+const SW_VERSION = "verinoor-pwa-v6";
 
 self.addEventListener("install", () => {
   self.skipWaiting();
@@ -29,7 +29,7 @@ self.addEventListener("push", (event) => {
     body: "You have a new reflection update.",
     url: "/feed",
     tag: "verinoor-general",
-    icon: "/icons/icon-192.png?v=4",
+    icon: "/icons/icon-192.png?v=5",
   };
 
   if (event.data) {
@@ -45,8 +45,8 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(payload.title || "Verinoor", {
       body: payload.body || "",
-      icon: payload.icon || "/icons/icon-192.png?v=4",
-      badge: "/icons/icon-192.png?v=4",
+      icon: payload.icon || "/icons/icon-192.png?v=5",
+      badge: "/icons/icon-192.png?v=5",
       tag: payload.tag || "verinoor-general",
       renotify: false,
       data: {

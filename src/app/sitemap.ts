@@ -1,16 +1,12 @@
 import type { MetadataRoute } from "next";
-import { getServerApiBaseUrl, getSiteUrl } from "@/lib/shareMetadata";
+import {
+  CORE_ISLAMIC_TOPICS,
+  fetchPublicCatalogForSeo,
+  getSiteUrl,
+  isAbsoluteHttpUrl,
+} from "@/lib/shareMetadata";
 
-interface SitemapLibraryClip {
-  id?: string;
-  speaker_slug?: string;
-  created_at_iso?: string;
-}
-
-interface SitemapLibraryResponse {
-  popular_clips?: SitemapLibraryClip[];
-  explore_clips?: SitemapLibraryClip[];
-}
+export const revalidate = 3600;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const siteUrl = getSiteUrl();
@@ -20,88 +16,94 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     {
       url: `${siteUrl}/`,
       lastModified: now,
-      changeFrequency: "daily",
-      priority: 1.0,
-    },
-    {
-      url: `${siteUrl}/welcome`,
-      lastModified: now,
-      changeFrequency: "weekly",
-      priority: 0.9,
-    },
-    {
-      url: `${siteUrl}/feed`,
-      lastModified: now,
       changeFrequency: "hourly",
-      priority: 0.95,
+      priority: 1.0,
     },
     {
       url: `${siteUrl}/library`,
       lastModified: now,
       changeFrequency: "daily",
-      priority: 0.9,
+      priority: 0.95,
     },
+    ...CORE_ISLAMIC_TOPICS.map((topic) => ({
+      url: `${siteUrl}/library/${encodeURIComponent(topic.slug)}`,
+      lastModified: now,
+      changeFrequency: "daily" as const,
+      priority: 0.85,
+    })),
     {
       url: `${siteUrl}/guidelines`,
       lastModified: now,
       changeFrequency: "monthly",
-      priority: 0.5,
+      priority: 0.4,
     },
     {
       url: `${siteUrl}/terms`,
       lastModified: now,
       changeFrequency: "monthly",
-      priority: 0.4,
+      priority: 0.3,
     },
     {
       url: `${siteUrl}/privacy-policy`,
       lastModified: now,
       changeFrequency: "monthly",
-      priority: 0.4,
+      priority: 0.3,
     },
   ];
 
-  // Dynamically include public verified clips and creator profiles when the API is reachable
-  try {
-    const res = await fetch(`${getServerApiBaseUrl()}/library/?limit=40`, {
-      headers: { Accept: "application/json" },
-      next: { revalidate: 3600 },
-      signal: AbortSignal.timeout(5000),
-    });
-    if (res.ok) {
-      const data = (await res.json()) as SitemapLibraryResponse;
-      const allClips = [
-        ...(data.popular_clips ?? []),
-        ...(data.explore_clips ?? []),
-      ];
-      const seenClips = new Set<string>();
-      const seenCreators = new Set<string>();
+  // Dynamically include verified public clips (with Google Video Sitemap tags) and creator profiles
+  const clips = await fetchPublicCatalogForSeo({ limit: 100 });
+  const seenCreators = new Set<string>();
 
-      for (const clip of allClips) {
-        if (clip.id && !seenClips.has(clip.id)) {
-          seenClips.add(clip.id);
-          entries.push({
-            url: `${siteUrl}/clip/${encodeURIComponent(clip.id)}`,
-            lastModified: clip.created_at_iso
-              ? new Date(clip.created_at_iso)
-              : now,
-            changeFrequency: "weekly",
-            priority: 0.75,
-          });
-        }
-        if (clip.speaker_slug && !seenCreators.has(clip.speaker_slug)) {
-          seenCreators.add(clip.speaker_slug);
-          entries.push({
-            url: `${siteUrl}/creator/${encodeURIComponent(clip.speaker_slug)}`,
-            lastModified: now,
-            changeFrequency: "weekly",
-            priority: 0.7,
-          });
-        }
-      }
+  for (const clip of clips) {
+    const clipUrl = `${siteUrl}/clip/${encodeURIComponent(clip.id)}`;
+    const thumbnailLoc = isAbsoluteHttpUrl(clip.image_url)
+      ? clip.image_url
+      : `${siteUrl}/api/og/clip/${encodeURIComponent(clip.id)}`;
+    const isVideo =
+      isAbsoluteHttpUrl(clip.video_url) &&
+      !/\.(jpe?g|png|webp|gif|avif)(\?|$)/i.test(clip.video_url);
+
+    entries.push({
+      url: clipUrl,
+      lastModified: clip.created_at_iso ? new Date(clip.created_at_iso) : now,
+      changeFrequency: "weekly",
+      priority: 0.85,
+      ...(isVideo
+        ? {
+            videos: [
+              {
+                title: clip.title.slice(0, 100),
+                thumbnail_loc: thumbnailLoc,
+                description: `${clip.title} — verified ${clip.category} Islamic reflection by ${clip.speaker} on Verinoor.`,
+                content_loc: clip.video_url,
+                player_loc: clipUrl,
+                duration: Math.max(
+                  1,
+                  Math.round(clip.duration_seconds || 60)
+                ),
+                view_count: Math.max(0, Math.round(clip.views_count || 0)),
+                publication_date: clip.created_at_iso || now.toISOString(),
+                family_friendly: "yes",
+                requires_subscription: "no",
+                tag: clip.category,
+              },
+            ],
+          }
+        : {
+            images: [thumbnailLoc],
+          }),
+    });
+
+    if (clip.speaker_slug && !seenCreators.has(clip.speaker_slug)) {
+      seenCreators.add(clip.speaker_slug);
+      entries.push({
+        url: `${siteUrl}/creator/${encodeURIComponent(clip.speaker_slug)}`,
+        lastModified: now,
+        changeFrequency: "weekly",
+        priority: 0.75,
+      });
     }
-  } catch {
-    // Gracefully fall back to static public routes if the API is unreachable during build
   }
 
   return entries;

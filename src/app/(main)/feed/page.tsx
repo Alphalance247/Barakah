@@ -11,7 +11,11 @@ export async function generateMetadata({
   if (params.clip) {
     return buildClipMetadata(params.clip);
   }
-  return {};
+  return {
+    alternates: {
+      canonical: "/",
+    },
+  };
 }
 
 export default async function FeedPage({

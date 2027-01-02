@@ -99,7 +99,7 @@ export function PwaInstallPrompt() {
               className="inline-flex items-center gap-2 pl-0.5 pr-2 py-1 rounded-full hover:bg-white/10 active:scale-95 transition-all cursor-pointer"
             >
               <img
-                src="/icons/icon-192.png?v=4"
+                src="/icons/icon-192.png?v=5"
                 alt=""
                 className="w-6 h-6 rounded-full shrink-0 object-cover"
               />
@@ -129,7 +129,7 @@ export function PwaInstallPrompt() {
         >
           <div className="pointer-events-auto max-w-112 mx-auto rounded-2xl bg-surface-container-lowest/96 backdrop-blur-md border border-surface-container-high shadow-lg px-3.5 py-2.5 flex items-center gap-3">
             <img
-              src="/icons/icon-192.png?v=4"
+              src="/icons/icon-192.png?v=5"
               alt="Verinoor icon"
               className="w-10 h-10 rounded-xl shrink-0 border border-surface-container-high/60 object-cover"
             />
@@ -202,7 +202,7 @@ export function PwaInstallPrompt() {
         <div className="flex flex-col gap-4">
           <div className="flex items-center gap-3">
             <img
-              src="/icons/icon-192.png?v=4"
+              src="/icons/icon-192.png?v=5"
               alt="Verinoor App Icon"
               className="w-12 h-12 rounded-2xl border border-surface-container-high/60 shrink-0"
             />

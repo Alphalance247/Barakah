@@ -490,7 +490,7 @@ export function ShareSheet({
                 ) : (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
-                    src="/icons/icon-192.png?v=4"
+                    src="/icons/icon-192.png?v=5"
                     alt="Verinoor"
                     className="w-10 h-10 rounded-lg object-cover"
                   />
