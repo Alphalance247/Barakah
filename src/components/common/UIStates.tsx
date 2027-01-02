@@ -69,11 +69,7 @@ export function CardSkeletonGrid({
         : "grid-cols-2 gap-3";
 
   const mediaHeightClass =
-    aspect === "reel"
-      ? "aspect-9/16"
-      : aspect === "compact"
-        ? "h-24"
-        : "h-36";
+    aspect === "reel" ? "aspect-9/16" : aspect === "compact" ? "h-24" : "h-36";
 
   return (
     <div
@@ -131,7 +127,11 @@ export function VideoStreamStatusOverlay({
       <div
         role="status"
         aria-live="polite"
-        aria-label={isSlowNetwork ? "Slow connection, still loading video" : "Buffering video"}
+        aria-label={
+          isSlowNetwork
+            ? "Slow connection, still loading video"
+            : "Buffering video"
+        }
         className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2.5 pointer-events-none px-6"
       >
         <div className="w-11 h-11 rounded-full bg-black/45 backdrop-blur-xs border border-white/15 flex items-center justify-center shadow-lg">
@@ -179,7 +179,13 @@ export function VideoStreamStatusOverlay({
     >
       <div className="w-12 h-12 rounded-full bg-white/10 border border-white/15 flex items-center justify-center text-secondary-container mb-3 shadow-lg">
         <MaterialIcon
-          name={isOffline ? "wifi_off" : isTimeout ? "schedule" : "progress_activity"}
+          name={
+            isOffline
+              ? "wifi_off"
+              : isTimeout
+                ? "schedule"
+                : "progress_activity"
+          }
           className="text-2xl"
         />
       </div>

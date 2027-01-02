@@ -8,6 +8,28 @@ import {
 
 export const revalidate = 3600;
 
+/**
+ * Next.js's built-in sitemap serializer interpolates `url`, `images`, and `videos`
+ * fields directly into XML without escaping. Escape XML entities (e.g. `&` in
+ * categories like "Quran & Tafsir", titles, or signed URLs) and strip illegal
+ * XML 1.0 control characters so Google Search Console always parses valid XML.
+ */
+function escapeXml(value: string): string {
+  return (value || "")
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+function safeDate(iso?: string | null, fallback: Date = new Date()): Date {
+  if (!iso) return fallback;
+  const parsed = new Date(iso);
+  return Number.isNaN(parsed.getTime()) ? fallback : parsed;
+}
+
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const siteUrl = getSiteUrl();
   const now = new Date();
@@ -63,42 +85,49 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     const isVideo =
       isAbsoluteHttpUrl(clip.video_url) &&
       !/\.(jpe?g|png|webp|gif|avif)(\?|$)/i.test(clip.video_url);
+    const clipLastMod = safeDate(clip.created_at_iso, now);
+    const safeTitle = (clip.title || "Islamic Reflection").trim().slice(0, 100);
+    const safeCategory = (clip.category || "Islamic Reminder").trim().slice(0, 32);
+    const safeSpeaker = (clip.speaker || "Verinoor Creator").trim();
+    const safeDescription = `${safeTitle} — verified ${safeCategory} Islamic reflection by ${safeSpeaker} on Verinoor.`.slice(
+      0,
+      2048
+    );
 
     entries.push({
-      url: clipUrl,
-      lastModified: clip.created_at_iso ? new Date(clip.created_at_iso) : now,
+      url: escapeXml(clipUrl),
+      lastModified: clipLastMod,
       changeFrequency: "weekly",
       priority: 0.85,
       ...(isVideo
         ? {
             videos: [
               {
-                title: clip.title.slice(0, 100),
-                thumbnail_loc: thumbnailLoc,
-                description: `${clip.title} — verified ${clip.category} Islamic reflection by ${clip.speaker} on Verinoor.`,
-                content_loc: clip.video_url,
-                player_loc: clipUrl,
-                duration: Math.max(
-                  1,
-                  Math.round(clip.duration_seconds || 60)
+                title: escapeXml(safeTitle),
+                thumbnail_loc: escapeXml(thumbnailLoc),
+                description: escapeXml(safeDescription),
+                content_loc: escapeXml(clip.video_url),
+                duration: Math.min(
+                  28800,
+                  Math.max(1, Math.round(clip.duration_seconds || 60))
                 ),
                 view_count: Math.max(0, Math.round(clip.views_count || 0)),
-                publication_date: clip.created_at_iso || now.toISOString(),
+                publication_date: clipLastMod.toISOString(),
                 family_friendly: "yes",
                 requires_subscription: "no",
-                tag: clip.category,
+                tag: escapeXml(safeCategory),
               },
             ],
           }
         : {
-            images: [thumbnailLoc],
+            images: [escapeXml(thumbnailLoc)],
           }),
     });
 
     if (clip.speaker_slug && !seenCreators.has(clip.speaker_slug)) {
       seenCreators.add(clip.speaker_slug);
       entries.push({
-        url: `${siteUrl}/creator/${encodeURIComponent(clip.speaker_slug)}`,
+        url: escapeXml(`${siteUrl}/creator/${encodeURIComponent(clip.speaker_slug)}`),
         lastModified: now,
         changeFrequency: "weekly",
         priority: 0.75,
